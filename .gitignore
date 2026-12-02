@@ -19,3 +19,6 @@ Thumbs.db
 .idea/
 
 .mplconfig
+
+# Local tools (not tracked)
+tools/
