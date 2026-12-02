@@ -1,0 +1,927 @@
+\documentclass[12pt, a4paper]{article}
+
+% --- BASIC PACKAGES & FONTS ---
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{graphicx}
+\usepackage{amsmath, amssymb}
+\usepackage{booktabs}      % Clean horizontal rules for tables
+\usepackage{float}         % Exact placement for figures/tables [H]
+\usepackage{caption}
+\usepackage{subcaption}    % Side-by-side figures
+\usepackage{hyperref}
+
+% --- PAGE MARGINS ---
+\usepackage[top=2.5cm, bottom=2.5cm, left=2.5cm, right=2.5cm, headheight=28pt]{geometry}
+
+% --- HEADER & FOOTER CONFIGURATION ---
+\usepackage{fancyhdr}
+\pagestyle{fancy}
+\fancyhf{}
+% Small USTH logo on top-left
+\fancyhead[L]{\includegraphics[height=0.75cm]{usth_logo.png}}
+% Course & Report title on top-right
+\fancyhead[R]{\small Machine Learning and Data Mining II - Report: Labwork 2}
+% Horizontal line under header
+\renewcommand{\headrulewidth}{0.5pt}
+% Centered page number in footer
+\fancyfoot[C]{\thepage}
+
+% --- CAPTION FORMATTING ---
+\captionsetup{labelfont=bf, font=small}
+
+% --- HYPERLINK STYLING ---
+\hypersetup{
+    colorlinks=true,
+    linkcolor=black,
+    citecolor=blue,
+    urlcolor=blue
+}
+
+\usepackage[none]{hyphenat}
+\sloppy
+
+\begin{document}
+
+% --- TITLE PAGE  ---
+% Render the cover's Unicode dash with the existing T1 fonts under XeTeX.
+\ifdefined\XeTeXversion
+  \begingroup\lccode`\~="2013
+  \lowercase{\endgroup\def~}{--}
+  \catcode"2013=\active
+\fi
+\setlength{\emergencystretch}{1em}
+\hypersetup{pageanchor=false}
+\input{cover.tex}
+\thispagestyle{empty}
+\newpage
+
+% --- TABLE OF CONTENTS  ---
+\setcounter{page}{1}
+\hypersetup{pageanchor=true}
+\tableofcontents
+\newpage
+
+
+
+
+
+\section*{Introduction}
+\addcontentsline{toc}{section}{Introduction}
+This labwork applies K-means to Spotify audio descriptors and Dry Bean morphology, then compares original, SVD-reduced and random-feature representations of BASEHOCK documents. The structure follows the four tasks of Part 1 and five tasks of Part 2 in the assignment~\cite{assignment}. The common questions are how initialization and representation affect the fitted partition, how the number of clusters is selected, and whether internal separation agrees with external labels~\cite{lecture}.
+
+All numerical results and figures are taken from the saved outputs of the three submitted notebooks. No estimator was refitted for this report. Values retain their saved printed precision; recorded times belong to their respective execution environments. The dedicated BASEHOCK notebook supplies the main Part 2 results. The additional BASEHOCK experiment inside the Spotify notebook is retained separately because it removes duplicates and uses different term weighting, silhouette distance and NMI normalization.
+
+\section{Common Clustering Protocol and Validation}
+\subsection{K-means and centroid initialization}
+For observations $x_i\in\mathbb R^d$, K-means minimizes within-cluster squared distortion,
+\begin{equation}
+J(C,W)=\sum_{k=1}^{K}\sum_{i:x_i\in C_k}\lVert x_i-w_k\rVert_2^2,
+\qquad w_k=\frac{1}{|C_k|}\sum_{x_i\in C_k}x_i.
+\label{eq:wcss}
+\end{equation}
+Lloyd updates alternate nearest-centroid assignment and centroid recomputation. Each update reduces the objective, but the final solution can depend on its starting centers. Uniform random initialization samples distinct observations. Canonical K-means++ selects one observation uniformly, then samples successive centers using
+\begin{equation}
+D(x)^2=\min_{w_j\in W}\lVert x-w_j\rVert_2^2,
+\qquad P(x')=\frac{D(x')^2}{\sum_{x\in X}D(x)^2}.
+\label{eq:seeding}
+\end{equation}
+This favors observations poorly represented by existing centers. Scikit-learn uses a greedy candidate-selection variant of this procedure. Multiple restarts retain the fit with the lowest inertia; they reduce initialization sensitivity without guaranteeing a global optimum~\cite{sklearn}.
+
+The numerical datasets use population Z-score standardization,
+\begin{equation}
+z_{ij}=\frac{x_{ij}-\mu_j}{\sigma_j},\quad
+\mu_j=\frac1N\sum_i x_{ij},\quad
+\sigma_j^2=\frac1N\sum_i(x_{ij}-\mu_j)^2.
+\label{eq:zscore}
+\end{equation}
+It prevents a feature's recorded scale from determining its contribution to Euclidean distance. It does not remove correlation or make all predictors equally informative. PCA in Part 1 displays fitted clusters only; clustering uses the complete standardized feature set.
+
+\subsection{Internal and external measures}
+With empirical cluster means $w_k$, mean radii $\mu_k=|C_k|^{-1}\sum_{x_i\in C_k}d(x_i,w_k)$ and exact within-cluster diameters $\Delta_k$, the implemented lecture measures are
+\begin{align}
+DB&=\frac1K\sum_{k=1}^{K}\max_{j\ne k}\frac{\mu_k+\mu_j}{d(w_k,w_j)},
+&Dunn&=\frac{\min_{k\ne j}d(w_k,w_j)}{\max_k\Delta_k},\\
+\Delta_k&=\max_{u,v\in C_k}d(u,v).
+\end{align}
+Lower Davies--Bouldin (DB) and higher Dunn are preferable. The Dunn numerator uses centroid separation, as in the lecture, rather than minimum distance between observations in different clusters. Stating the diameter convention avoids ambiguity in the slides~\cite{lecture}.
+
+The silhouette is $s_i=(b_i-a_i)/\max(a_i,b_i)$, where $a_i$ is the mean distance to other members of the assigned cluster and $b_i$ the smallest mean distance to another cluster. Its mean is higher for stronger separation. The Calinski--Harabasz index is
+\[
+CH=\frac{BSS/(K-1)}{WCSS/(N-K)},\qquad
+BSS=\sum_k |C_k|\lVert w_k-\bar x\rVert_2^2,
+\]
+and is preferable when higher within a fixed representation. Scores across representations describe different geometries and must not be treated as a common semantic scale.
+
+For true classes $B_l$, discovered clusters $C_k$ and contingency counts $n_{lk}=|B_l\cap C_k|$,
+\begin{align}
+Purity&=\frac1N\sum_k\max_l n_{lk},\\
+MI&=\sum_{l,k:n_{lk}>0}\frac{n_{lk}}N\log_2\frac{Nn_{lk}}{n_{B_l}n_{C_k}},\\
+H(B)&=-\sum_l\frac{n_{B_l}}N\log_2\frac{n_{B_l}}N,
+\qquad NMI_{\rm geom}=\frac{MI}{\sqrt{H(B)H(C)}}.
+\end{align}
+Purity is the lecture's majority-label clustering accuracy, not predictive accuracy or one-to-one matching accuracy. Geometric NMI follows the lecture normalization. The count-form MI in the slides is $N$ times the probability-form MI above; consistent entropy scaling gives the same normalized value. Scikit-learn's arithmetic default, $2MI/(H(B)+H(C))$, is retained only where used in the earlier supplementary experiment.
+
+For unordered pairs, $N_{11}$ counts agreement on co-membership, $N_{10}$ true-class pairs split across clusters, $N_{01}$ different-class pairs merged into a cluster, and $N_{00}$ pairs separated in both partitions:
+\begin{equation}
+Rand=\frac{N_{00}+N_{11}}{\binom N2},\qquad
+Jaccard=\frac{N_{11}}{N_{11}+N_{10}+N_{01}}.
+\end{equation}
+The pair-confusion matrix returned by scikit-learn counts ordered pairs, so each entry is divided by two. The Jaccard denominator above follows the assignment and the lecture's worked example on PDF page 53; the formula on page 48 contains an inconsistent $N_{00}$ term. All external indices are higher for stronger agreement. Labels are excluded from fitting; any use of NMI or ARI to select a configuration is stated explicitly.
+
+\clearpage
+\section{Part 1A: K-means on Spotify Tracks}
+\subsection{Dataset, preprocessing and setup}
+The cleaned file \texttt{train\_clean.csv}, derived from the public Spotify Tracks Dataset~\cite{spotify-data}, contains \textbf{85,905 tracks and 20 columns}. The nine clustering inputs are danceability, energy, loudness, speechiness, acousticness, instrumentalness, liveness, valence and tempo. Identifiers, artist/album/track text, genre, explicit status, mode, key, time signature, popularity and duration are excluded from the distance calculation.
+
+The input is the Labwork 1 cleaned dataset: missing metadata rows were removed, track IDs deduplicated, and domain/anomaly and outlier filters applied. This report does not repeat those cleaning operations. StandardScaler is fitted to the nine selected audio attributes; otherwise tempo and loudness would outweigh bounded descriptors in squared Euclidean distances. Genre is not treated as a ground-truth target for this acoustic segmentation, so the notebook reports internal validation and centroid profiles rather than external-label agreement.
+
+The saved execution uses Python 3.12 with pandas, NumPy, scikit-learn and matplotlib. The final estimator uses $K=7$, K-means++ initialization, ten restarts and \texttt{random\_state=42}. Scikit-learn's convergence defaults are retained; the source does not record a package-version table. Elbow candidates are $K=2,\ldots,10$. Silhouettes use the same fixed 10,000-track sample; DB, CH and inertia use the full dataset. The PCA scatter uses a separate 3,000-track sample.
+
+\subsection{Initialization sensitivity}
+The controlled experiment uses $K=7$, \texttt{n\_init=1} and seeds 0--9 for each strategy. Table~\ref{tab:spotify-init} records the saved aggregates. Random starts have a wider inertia distribution and worse upper tail. K-means++ requires fewer Lloyd iterations on average, but elapsed time was not measured in this experiment; iteration counts alone do not establish a wall-clock speedup.
+
+\begin{table}[htbp]
+\centering\small
+\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.12}
+\caption{Spotify initialization sensitivity: ten independent single-start fits per strategy.}
+\label{tab:spotify-init}
+\begin{tabular}{lrr}
+\toprule
+\textbf{Measure} & \textbf{Random} & \textbf{K-means++} \tabularnewline
+\midrule
+Mean inertia & 386346.695 & 380799.656 \tabularnewline
+Sample SD of inertia & 9994.048 & 5793.883 \tabularnewline
+Minimum inertia & 378966.664 & 378966.666 \tabularnewline
+Maximum inertia & 400032.253 & 397289.336 \tabularnewline
+Mean sampled silhouette & 0.174 & 0.185 \tabularnewline
+SD of sampled silhouette & 0.019 & 0.010 \tabularnewline
+Mean Lloyd iterations & 59.100 & 30.800 \tabularnewline
+SD of Lloyd iterations & 24.682 & 14.297 \tabularnewline
+Iteration range & 19--104 & 16--68 \tabularnewline
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=.66\textwidth,height=.48\textheight,keepaspectratio]{figures/spotify_04.png}
+\caption{Single-start Spotify inertia distributions at $K=7$, with ten seeds per strategy.}
+\label{fig:spotify-init}
+\end{figure}
+
+Both procedures reach nearly the same best inertia, while their worst runs are substantially worse. This supports convergence to different local solutions rather than a guarantee attached to either initializer. The final ten-restart configuration limits this sensitivity.
+
+\subsection{Number of clusters}
+The initial elbow plot (Figure~\ref{fig:spotify-elbow}) is complemented by the four-criterion sweep in Table~\ref{tab:spotify-k} and Figure~\ref{fig:spotify-k}. The choice $K=7$ is a segmentation compromise: the inertia reduction is 8.152\% from six to seven clusters and 5.511\% from seven to eight. DB is lowest at seven over the tested grid. $K=2$ has the highest sampled silhouette and CH, so neither of those indices independently selects seven.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=.78\textwidth,height=.47\textheight,keepaspectratio]{figures/spotify_01.png}
+\caption{Initial Spotify WCSS elbow curve for $K=2,\ldots,10$. The saved plot retains its original axis-language labels.}
+\label{fig:spotify-elbow}
+\end{figure}
+
+\begin{table}[htbp]
+\centering\small
+\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.12}
+\caption{Spotify sweep with ten K-means++ restarts; silhouette uses the fixed 10,000-track sample.}
+\label{tab:spotify-k}
+\begin{tabular}{lrrrrr}
+\toprule
+\textbf{K} & \textbf{Inertia} & \textbf{\shortstack{Inertia drop\\(\%)}} & \textbf{Silhouette} & \textbf{DB} & \textbf{CH} \tabularnewline
+\midrule
+2 & 616395.028 & --- & 0.238 & 1.707 & 21845.270 \tabularnewline
+3 & 546600.035 & 11.323 & 0.165 & 1.914 & 17801.623 \tabularnewline
+4 & 493346.374 & 9.743 & 0.173 & 1.704 & 16239.429 \tabularnewline
+5 & 452119.499 & 8.357 & 0.171 & 1.601 & 15248.253 \tabularnewline
+6 & 412602.543 & 8.740 & 0.184 & 1.433 & 15012.158 \tabularnewline
+7 & 378966.664 & 8.152 & 0.189 & 1.420 & 14890.998 \tabularnewline
+8 & 358081.757 & 5.511 & 0.170 & 1.436 & 14223.732 \tabularnewline
+9 & 339972.175 & 5.057 & 0.176 & 1.424 & 13680.532 \tabularnewline
+10 & 324593.612 & 4.523 & 0.166 & 1.460 & 13188.602 \tabularnewline
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=.94\textwidth,height=.68\textheight,keepaspectratio]{figures/spotify_05.png}
+\caption{Spotify internal-validation trends across the tested cluster counts.}
+\label{fig:spotify-k}
+\end{figure}
+
+Seven clusters provide more detailed profiles than the two-cluster partition while retaining comparatively strong silhouette and DB values among the larger choices. The elbow is gradual, and the declining CH sequence argues against calling seven a unique optimum. The final scores are inertia 378966.664, sampled silhouette 0.189, DB 1.420 and CH 14890.998. The silhouette indicates substantial overlap despite useful average profiles.
+
+\subsection{Final partition and musical profiles}
+Figure~\ref{fig:spotify-pca} projects the full nine-feature clustering into two PCA coordinates. Centroids are projected from the fitted space, and only 3,000 observations are displayed. The figure is a view of the partition, not a fit performed in two dimensions. Cluster sizes range from 975 to 26,749, so the algorithm does not impose balanced groups.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=.94\textwidth,height=.65\textheight,keepaspectratio]{figures/spotify_02.png}
+\caption{Spotify $K=7$ clusters on a sampled PCA display; red crosses are projected centroids.}
+\label{fig:spotify-pca}
+\end{figure}
+
+\begin{table}[htbp]
+\centering\small
+\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.12}
+\caption{Spotify final cluster sizes and interpretations of saved mean Z-score profiles.}
+\label{tab:spotify-profiles}
+\begin{tabular}{lrrp{.57\linewidth}}
+\toprule
+\textbf{Cluster} & \textbf{Tracks} & \textbf{Percent} & \textbf{Profile} \tabularnewline
+\midrule
+0 & 5,266 & 6.13 & Quiet acoustic/instrumental: low energy and loudness; high acousticness and instrumentalness. \tabularnewline
+1 & 17,975 & 20.92 & Mellow acoustic: lower energy, loudness and tempo with above-average acousticness. \tabularnewline
+2 & 975 & 1.13 & Speech/live-like: speechiness 6.70 and liveness 2.32 in standardized units. \tabularnewline
+3 & 9,226 & 10.74 & Energetic instrumental: instrumentalness 2.10, energy 0.47 and low acousticness. \tabularnewline
+4 & 5,887 & 6.85 & Live-sounding: liveness 2.73 with moderately elevated energy and loudness. \tabularnewline
+5 & 26,749 & 31.14 & Upbeat/dance-oriented: danceability 0.80 and valence 0.83. \tabularnewline
+6 & 19,827 & 23.08 & Brisk energetic: tempo 0.58, energy 0.71 and loudness 0.66; lower valence. \tabularnewline
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=.94\textwidth,height=.54\textheight,keepaspectratio]{figures/spotify_03.png}
+\caption{Mean standardized audio descriptors by Spotify cluster. Interpretations concern averages, not verified genres.}
+\label{fig:spotify-profile}
+\end{figure}
+
+These descriptions concern relative audio measurements. A speechiness-rich cluster need not consist entirely of spoken recordings, and high liveness does not verify a live performance. No genre classifier or external accuracy is inferred from the profiles.
+
+\clearpage
+\section{Part 1B: K-means on Dry Bean Morphology}
+\subsection{Dataset, quality checks and preprocessing}
+The UCI Dry Bean dataset~\cite{drybean-data} contains 13,611 records, 16 numerical predictors and the seven-variety reference label \texttt{Class}. The first 12 predictors are primary geometric descriptors; four are shape factors. Some primary descriptors are dimensionless ratios rather than physically dimensional measurements. \texttt{Area} and \texttt{ConvexArea} are stored as integers and the other predictors as floating-point values. \texttt{Class} is removed before standardization, PCA and K-means, and retained for external validation only.
+
+\begin{table}[htbp]
+\centering\small
+\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.12}
+\caption{Dry Bean predictor groups; names follow the workbook spelling.}
+\label{tab:bean-features}
+\begin{tabular}{p{.18\linewidth}p{.55\linewidth}l}
+\toprule
+\textbf{Group} & \textbf{Predictors} & \textbf{Stored type} \tabularnewline
+\midrule
+Pixel area & Area; ConvexArea & int64 \tabularnewline
+Pixel length & Perimeter; MajorAxisLength; MinorAxisLength; EquivDiameter & float64 \tabularnewline
+Primary ratios & AspectRation; Eccentricity; Extent; Solidity; roundness; Compactness & float64 \tabularnewline
+Shape factors & ShapeFactor1; ShapeFactor2; ShapeFactor3; ShapeFactor4 & float64 \tabularnewline
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+\centering\small
+\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.12}
+\caption{Dry Bean class counts before and after exact duplicate removal.}
+\label{tab:bean-counts}
+\begin{tabular}{lrrrr}
+\toprule
+\textbf{Variety} & \textbf{Original} & \textbf{Cleaned} & \textbf{Removed} & \textbf{\shortstack{Cleaned\\percent}} \tabularnewline
+\midrule
+DERMASON & 3546 & 3546 & 0 & 26.183268 \tabularnewline
+SIRA & 2636 & 2636 & 0 & 19.463930 \tabularnewline
+SEKER & 2027 & 2027 & 0 & 14.967142 \tabularnewline
+HOROZ & 1928 & 1860 & 68 & 13.734032 \tabularnewline
+BARBUNYA & 1322 & 1322 & 0 & 9.761500 \tabularnewline
+CALI & 1630 & 1630 & 0 & 12.035738 \tabularnewline
+BOMBAY & 522 & 522 & 0 & 3.854390 \tabularnewline
+\bottomrule
+\end{tabular}
+\end{table}
+
+The audit finds no missing entries. Removing 68 exact repeated rows across predictors and reference label leaves \textbf{13,543 records}; all removed rows belong to HOROZ. There are no remaining predictor-only duplicates or conflicting-label groups. Figure~\ref{fig:bean-counts} displays the cleaned class imbalance.
+
+Z-score scaling uses Equation~\ref{eq:zscore} with population standard deviations. For example, Area has SD 29,391.353152, Eccentricity 0.091854 and Solidity 0.004650; without scaling, pixel-area variation would dominate ratio features. After scaling, the largest absolute feature mean is $1.308\times10^{-14}$ and the largest deviation of a population SD from one is $1.110\times10^{-16}$. Correlated morphology remains correlated.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=.94\textwidth,height=.42\textheight,keepaspectratio,trim=0 18.9805bp 0 0,clip]{figures/drybean_01.png}
+\caption{Dry Bean class distribution after removing exact duplicate records.}
+\label{fig:bean-counts}
+\end{figure}
+
+The saved execution records Python 3.14.9, scikit-learn 1.9.1, NumPy 2.5.5, pandas 3.1.1, matplotlib 3.11.2, seaborn 0.13.2, SciPy 1.18.1 and openpyxl 3.1.5. All fits use Lloyd updates, Euclidean distance, \texttt{max\_iter=300} and \texttt{tol=1e-4}, with one native thread. Trial seeds are 0--19; the sweep uses ten K-means++ restarts and seed 42. Tolerance-based termination and assignment stability determine convergence.
+
+\subsection{Initialization sensitivity}
+At $K=7$, 20 independent trials per method use one start each. Warm-up fits are excluded, and execution order alternates to reduce order effects. Table~\ref{tab:bean-init} and Figure~\ref{fig:bean-init} show lower mean and dispersion of WCSS under K-means++. Its observed worst-case WCSS is still substantially above the best run; careful seeding does not remove local minima.
+
+\begin{table}[htbp]
+\centering\small
+\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.12}
+\caption{Dry Bean initialization comparison at $K=7$; sample SD over 20 single-start trials.}
+\label{tab:bean-init}
+\begin{tabular}{lrr}
+\toprule
+\textbf{Measure} & \textbf{Random} & \textbf{K-means++} \tabularnewline
+\midrule
+Mean WCSS & 50,613.058703 & 49,653.797932 \tabularnewline
+SD of WCSS & 2,058.724940 & 1,598.675558 \tabularnewline
+Minimum WCSS & 48,671.378315 & 48,671.453019 \tabularnewline
+Maximum WCSS & 53,089.713500 & 53,015.761522 \tabularnewline
+Mean iterations & 22.100000 & 20.450000 \tabularnewline
+Mean initialization + fit (s) & 0.021224 & 0.023407 \tabularnewline
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=.94\textwidth,height=.46\textheight,keepaspectratio,trim=0 18.9805bp 0 0,clip]{figures/drybean_02.png}
+\caption{Dry Bean inertia sensitivity and iteration/time observations for the initialization experiment.}
+\label{fig:bean-init}
+\end{figure}
+
+Mean iteration counts are 22.100000 and 20.450000 for random and K-means++ initialization. Their mean elapsed times are 0.021224 and 0.023407 seconds. The extra seeding computation explains why fewer Lloyd iterations need not mean less time. All subsequent fits use K-means++ and ten restarts as a robustness policy.
+
+\subsection{Cluster-count selection and visualization}
+Table~\ref{tab:bean-k} covers $K=2,\ldots,12$. WCSS decreases throughout, while the normalized endpoint-chord elbow heuristic selects $K=5$, minimum DB occurs at $K=3$, and maximum geometric NMI at $K=8$. Figure~\ref{fig:bean-k} displays these different objectives. Seven known varieties do not require seven spherical K-means cells.
+
+\begin{table}[htbp]
+\centering\small
+\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.12}
+\caption{Dry Bean hyperparameter sweep on the 16 standardized predictors.}
+\label{tab:bean-k}
+\begin{tabular}{lrrrrr}
+\toprule
+\textbf{K} & \textbf{WCSS} & \textbf{DB} & \textbf{NMI} & \textbf{\shortstack{Lloyd\\iterations}} & \textbf{\shortstack{WCSS drop\\(\%)}} \tabularnewline
+\midrule
+2 & 129,194.019862 & 1.079279 & 0.490310 & 6 & --- \tabularnewline
+3 & 94,331.734651 & 0.901310 & 0.525772 & 20 & 26.984442 \tabularnewline
+4 & 75,993.194923 & 0.927568 & 0.617609 & 30 & 19.440478 \tabularnewline
+5 & 61,624.637418 & 1.025566 & 0.698489 & 8 & 18.907690 \tabularnewline
+6 & 54,900.748279 & 0.996139 & 0.666414 & 25 & 10.911040 \tabularnewline
+7 & 48,671.457043 & 1.102132 & 0.712494 & 18 & 11.346460 \tabularnewline
+8 & 45,083.358973 & 1.157334 & 0.730994 & 8 & 7.372079 \tabularnewline
+9 & 41,904.816088 & 1.164634 & 0.722087 & 29 & 7.050368 \tabularnewline
+10 & 39,707.125849 & 1.206216 & 0.686799 & 44 & 5.244481 \tabularnewline
+11 & 37,774.576906 & 1.200350 & 0.684193 & 22 & 4.867008 \tabularnewline
+12 & 35,986.448570 & 1.233033 & 0.660063 & 70 & 4.733682 \tabularnewline
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=.94\textwidth,height=.47\textheight,keepaspectratio,trim=0 18.9805bp 0 0,clip]{figures/drybean_03.png}
+\caption{Dry Bean elbow and internal/external validation trends.}
+\label{fig:bean-k}
+\end{figure}
+
+The operational choice is $K=8$ for the explicitly label-informed objective of recovering varieties: NMI rises from 0.712494 at seven to 0.730994 at eight, and WCSS decreases by 7.372079\%. DB rises from 1.102132 to 1.157334, so this choice does not optimize internal separation. NMI is used after fitting to select among models; the reported agreement is descriptive for these same records, not an independent validation estimate.
+
+The common PCA display in Figure~\ref{fig:bean-pca} retains 55.546808\% and 26.360789\% in its first two axes, 81.907597\% in total. The models remain fitted in 16 dimensions. Different $K$ values have arbitrary cluster numbering and color identities; the separate reference panel uses biological labels.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=.94\textwidth,height=.82\textheight,keepaspectratio,trim=0 32.0706bp 0 0,clip]{figures/drybean_04.png}
+\caption{Dry Bean candidate partitions at $K=5,6,7,8$ and the ground-truth varieties on common PCA axes.}
+\label{fig:bean-pca}
+\end{figure}
+
+\subsection{Internal validation of the selected model}
+Table~\ref{tab:bean-internal} reports distortion, centroid separation and both lecture indices. Inertia and mean distances use the returned fitted centers. DB and the exact variance decomposition use empirical means of the final assigned groups, which can differ slightly after tolerance-based stopping.
+
+\begin{table}[htbp]
+\centering\small
+\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.12}
+\caption{Dry Bean internal validation at the selected $K=8$.}
+\label{tab:bean-internal}
+\begin{tabular}{p{.70\linewidth}r}
+\toprule
+\textbf{Measure} & \textbf{Value} \tabularnewline
+\midrule
+WCSS (squared standardized units) & 45,083.358973 \tabularnewline
+WCSS about empirical cluster means & 45,083.333316 \tabularnewline
+Mean squared quantization error (WCSS / N) & 3.328905 \tabularnewline
+Average intra-cluster Euclidean distance & 1.660678 \tabularnewline
+Total sum of squares & 216,688.000000 \tabularnewline
+Between-cluster sum of squares & 171,604.666684 \tabularnewline
+Between-cluster fraction of total sum of squares & 0.791944 \tabularnewline
+Minimum centroid separation & 2.115582 \tabularnewline
+Mean pairwise centroid separation & 6.184264 \tabularnewline
+Maximum centroid separation & 12.132835 \tabularnewline
+Largest exact within-cluster diameter & 17.133895 \tabularnewline
+Davies--Bouldin index & 1.157334 \tabularnewline
+Dunn index (centroid separation / maximum diameter) & 0.123474 \tabularnewline
+\bottomrule
+\end{tabular}
+\end{table}
+
+The maximum coordinate difference between fitted centers and empirical group means is 0.000820793. Consequently model inertia 45,083.358973 differs from empirical-mean WCSS 45,083.333316 by 0.025657616. Using empirical means gives $TSS=WCSS_{\rm empirical}+BSS$, with a between-cluster share of 79.194356\%. This decomposition describes variance allocation, not agreement with varieties.
+
+The centroid-based Dunn value is 0.123474, using minimum centroid distance 2.115582 divided by maximum exact within-cluster diameter 17.133895. The diameter calculation is performed in blocks. Its sensitivity to extreme observations complements DB's mean-radius ratio, 1.157334; neither has a universal acceptance threshold.
+
+\subsection{External validation and morphological interpretation}
+Table~\ref{tab:bean-contingency} and Figure~\ref{fig:bean-contingency} show the reference-to-cluster mapping. Table~\ref{tab:bean-external} summarizes all requested external measures. Cluster IDs have no fixed class meaning.
+
+\begin{table}[htbp]
+\centering\footnotesize
+\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.12}
+\caption{Dry Bean contingency counts: reference variety by discovered cluster.}
+\label{tab:bean-contingency}
+\begin{tabular}{lrrrrrrrr}
+\toprule
+\textbf{Variety} & \textbf{C0} & \textbf{C1} & \textbf{C2} & \textbf{C3} & \textbf{C4} & \textbf{C5} & \textbf{C6} & \textbf{C7} \tabularnewline
+\midrule
+BARBUNYA & 80 & 0 & 199 & 8 & 8 & 0 & 1002 & 25 \tabularnewline
+BOMBAY & 0 & 520 & 0 & 0 & 0 & 0 & 1 & 1 \tabularnewline
+CALI & 31 & 0 & 1339 & 2 & 11 & 0 & 26 & 221 \tabularnewline
+DERMASON & 500 & 0 & 0 & 115 & 7 & 2912 & 1 & 11 \tabularnewline
+HOROZ & 49 & 0 & 69 & 0 & 1568 & 2 & 0 & 172 \tabularnewline
+SEKER & 88 & 0 & 0 & 1869 & 0 & 57 & 11 & 2 \tabularnewline
+SIRA & 2305 & 0 & 9 & 23 & 62 & 207 & 6 & 24 \tabularnewline
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=.94\textwidth,height=.76\textheight,keepaspectratio,trim=0 18.9805bp 0 0,clip]{figures/drybean_05.png}
+\caption{Dry Bean contingency counts and percentages normalized within each reference variety.}
+\label{fig:bean-contingency}
+\end{figure}
+
+\begin{table}[htbp]
+\centering\small
+\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.12}
+\caption{Dry Bean external validation; MI and entropies are in bits.}
+\label{tab:bean-external}
+\begin{tabular}{p{.68\linewidth}r}
+\toprule
+\textbf{Measure} & \textbf{Value} \tabularnewline
+\midrule
+Purity (lecture clustering accuracy) & 0.866573 \tabularnewline
+Mutual information (bits) & 1.972405 \tabularnewline
+Ground-truth entropy H(B) (bits) & 2.645618 \tabularnewline
+Cluster entropy H(C) (bits) & 2.751931 \tabularnewline
+Normalized mutual information (geometric) & 0.730994 \tabularnewline
+Rand index & 0.914676 \tabularnewline
+Pairwise Jaccard index & 0.597763 \tabularnewline
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+\centering\small
+\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.12}
+\caption{Dry Bean unordered pair counts; the sum is 91,699,653.}
+\label{tab:bean-pairs}
+\begin{tabular}{rrrr}
+\toprule
+\textbf{$N_{11}$} & \textbf{$N_{10}$} & \textbf{$N_{01}$} & \textbf{$N_{00}$} \tabularnewline
+\midrule
+11,627,437 & 4,249,796 & 3,574,351 & 72,248,069 \tabularnewline
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+\centering\footnotesize
+\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.12}
+\caption{Dry Bean class concentration and dominant-cluster composition.}
+\label{tab:bean-recovery}
+\begin{tabular}{lrrrrr}
+\toprule
+\textbf{Variety} & \textbf{\shortstack{Class\\size}} & \textbf{\shortstack{Dominant\\cluster}} & \textbf{\shortstack{Count in\\cluster}} & \textbf{\shortstack{Class\\concentration (\%)}} & \textbf{\shortstack{Cluster\\precision (\%)}} \tabularnewline
+\midrule
+BARBUNYA & 1322 & C6 & 1002 & 75.794251 & 95.702006 \tabularnewline
+BOMBAY & 522 & C1 & 520 & 99.616858 & 100.000000 \tabularnewline
+CALI & 1630 & C2 & 1339 & 82.147239 & 82.858911 \tabularnewline
+DERMASON & 3546 & C5 & 2912 & 82.120699 & 91.629956 \tabularnewline
+HOROZ & 1860 & C4 & 1568 & 84.301075 & 94.685990 \tabularnewline
+SEKER & 2027 & C3 & 1869 & 92.205229 & 92.662370 \tabularnewline
+SIRA & 2636 & C0 & 2305 & 87.443096 & 75.499509 \tabularnewline
+\bottomrule
+\end{tabular}
+\end{table}
+
+Purity is 0.866573, based on 11,736 majority-cluster assignments, and geometric NMI is 0.730994. Rand is higher than Jaccard partly because it includes 72,248,069 correctly separated pairs. These measures indicate useful but incomplete recovery, with merges and splits remaining visible in the contingency table.
+
+BOMBAY is the cleanest size outlier: 520 of 522 records enter C1, which is pure BOMBAY. Its mean Area is 173,485.059387, compared with 44,729.128604 for SIRA and 32,118.710942 for DERMASON. DERMASON concentrates in C5, but 500 DERMASON records enter the SIRA-dominant C0; C5 also contains 207 SIRA records. The overlap is therefore empirical rather than inferred only from the PCA picture.
+
+At $K=7$, one cluster contains 1,141 BARBUNYA and 1,302 CALI records. At $K=8$ their dominant clusters become C6 and C2, with 1,002 BARBUNYA and 1,339 CALI records. C7 remains mixed: 456 records, of which 221 are CALI, for purity 48.464912\%. The extra cluster is not an eighth biological variety. It allows a more flexible partition while retaining a mixed morphological group. Euclidean Voronoi cells can split broad or elongated varieties and merge nearby morphologies; correlated size and shape descriptors also receive repeated weight after simple standardization.
+
+\clearpage
+\section{Part 2: Subspace Clustering on BASEHOCK}
+\subsection{Task 1: high-dimensional data and preprocessing}
+The ASU/scikit-feature repository lists BASEHOCK as a two-class text dataset~\cite{basehock-data}. The dedicated notebook loads the local MAT file with SciPy~\cite{scipy} and converts features to float64 before arithmetic, avoiding overflow in stored uint8 counts. The data have 1,993 documents and 4,862 features, with 134,253 nonzero entries and 98.614515\% zeros. The ratio $d/n=2.439538$ places the task in a $d>n$ regime without an orders-of-magnitude difference.
+
+There are no missing or infinite values, all-zero documents or constant columns. Three exact duplicate documents are retained to preserve the full benchmark population. Reference counts are 994 and 999. The MAT file has no vocabulary or semantic class dictionary, so the displayed mapping $1\mapsto$ baseball and $2\mapsto$ hockey is an explicit naming convention; permutation-invariant metrics do not depend on that convention. Numeric feature indices are not translated into invented words.
+
+\begin{table}[htbp]
+\centering\small
+\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.12}
+\caption{Dedicated BASEHOCK preprocessing audit and representation storage.}
+\label{tab:base-audit}
+\begin{tabular}{p{.47\linewidth}p{.43\linewidth}}
+\toprule
+\textbf{Property} & \textbf{Observed value} \tabularnewline
+\midrule
+Documents / original features & 1,993 / 4,862 \tabularnewline
+Reference counts & 994 / 999 \tabularnewline
+Repeated documents retained & 3 \tabularnewline
+Nonzero entries & 134,253 \tabularnewline
+Zero entries (\%) & 98.614515 \tabularnewline
+Missing / infinite / zero rows / constant columns & 0 / 0 / 0 / 0 \tabularnewline
+Raw row-norm minimum / mean / maximum & 2.000000 / 13.927227 / 308.318018 \tabularnewline
+Raw dense count storage (MiB) & 73.928574 \tabularnewline
+Sparse normalized storage (MiB) & 1.544010 \tabularnewline
+\bottomrule
+\end{tabular}
+\end{table}
+
+Sublinear TF-IDF uses $tf_{ij}=1+\ln x_{ij}$ for positive counts, zero otherwise, and
+\[
+idf_j=\ln\frac{N+1}{df_j+1}+1,\qquad
+t_{ij}=tf_{ij}idf_j,\qquad z_i=\frac{t_i}{\lVert t_i\rVert_2}.
+\]
+All processed row norms are one. The shared TF-IDF construction time is 0.047279 seconds. Weighting and normalization preserve zeros, reduce repeated-term dominance and remove document-length scale. For nonzero unit rows,
+\[
+\lVert z_i-z_j\rVert_2^2=2(1-\cos(z_i,z_j)).
+\]
+Mean-centering would replace absent terms by negative feature means and destroy sparsity. Feature-wise Z-scores can also amplify rare-word variation. Sample normalization is therefore used instead. Ordinary K-means still has unconstrained centroids and is not identical to spherical K-means.
+
+\subsection{Task 2: SVD, variance retention and visualization}
+Uncentered SVD approximates $Z\approx U_p\Sigma_pV_p^\top$ and forms $A_p=ZV_p$. Exact leading singular vectors minimize $\lVert Z-ZV_pV_p^\top\rVert_F^2$ over orthonormal rank-$p$ projections. PCA instead decomposes $Z_c=Z-\mathbf1\bar z^\top$ and uses centered covariance eigenvalues $\lambda_j=\sigma_j(Z_c)^2/(N-1)$. The methods coincide on zero-mean data, not generally on nonnegative TF-IDF.
+
+One randomized 500-component TruncatedSVD fit uses seed 42, seven power iterations and 20 oversampling vectors. Candidate ranks use nested prefixes of this basis, preventing basis changes between candidates. Scikit-learn reports
+\[
+EVR_j=\frac{\operatorname{Var}(Zv_j)}{\sum_r\operatorname{Var}(Z_{:r})},
+\qquad CEVR_p=\sum_{j=1}^p EVR_j.
+\]
+These are centered variances of an uncentered projection, distinct from retained energy $\lVert ZV_p\rVert_F^2/\lVert Z\rVert_F^2$~\cite{sklearn}. Table~\ref{tab:base-spectral} and Figure~\ref{fig:base-scree} separate the two quantities.
+
+\begin{table}[htbp]
+\centering\small
+\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.12}
+\caption{Dedicated BASEHOCK candidate-rank spectrum; variance and energy columns are percentages.}
+\label{tab:base-spectral}
+\begin{tabular}{lrrrr}
+\toprule
+\textbf{Rank p} & \textbf{$\sigma_p$} & \textbf{$EVR_p$} & \textbf{$CEVR_p$} & \textbf{\shortstack{Uncentered\\energy}} \tabularnewline
+\midrule
+2 & 4.256300 & 0.937817 & 1.269173 & 4.280558 \tabularnewline
+10 & 3.146787 & 0.511787 & 5.837147 & 8.719500 \tabularnewline
+50 & 2.266346 & 0.265875 & 19.472642 & 21.943408 \tabularnewline
+100 & 1.932767 & 0.193382 & 30.632561 & 32.761852 \tabularnewline
+200 & 1.573287 & 0.128103 & 46.175857 & 47.829043 \tabularnewline
+500 & 1.051328 & 0.057218 & 72.134216 & 72.990554 \tabularnewline
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=.94\textwidth,height=.45\textheight,keepaspectratio,trim=0 19.2017bp 0 0,clip]{figures/basehock_01.png}
+\caption{BASEHOCK singular-value scree and cumulative centered variance retained by the SVD scores.}
+\label{fig:base-scree}
+\end{figure}
+
+The shared fit and transform take 2.031636 seconds. The first singular value is 8.197281, but its EVR is only 0.331356\%; a common nonzero mean direction can have substantial uncentered energy. The first two coordinates retain 1.269173\% of centered variance, and 500 retain 72.134216\%. Variance remains distributed across many directions; a fixed variance threshold is not a class-recovery guarantee.
+
+Figure~\ref{fig:base-projection} uses unnormalized 2D and 3D scores to preserve the meaning of linear projection axes. Three coordinates retain 1.935813\% of centered variance. The reference-centroid distance divided by pooled within-class RMS radius is 1.905430 in 2D and 1.376828 in 3D. Category means differ, especially along the second direction, but the clouds overlap. These label-based diagnostics are used only after projection; low-dimensional views omit most lexical variance.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=.94\textwidth,height=.50\textheight,keepaspectratio,trim=0 19.2017bp 0 0,clip]{figures/basehock_02.png}
+\caption{Ground-truth BASEHOCK labels in two- and three-dimensional uncentered SVD projections.}
+\label{fig:base-projection}
+\end{figure}
+
+\subsection{Task 3: original versus reduced-space clustering}
+The original input is sparse L2-normalized TF-IDF. Reduced inputs are $R_p=\operatorname{rowL2}(ZV_p)$ for $p\in\{2,10,50,100,200\}$. This second normalization changes geometry after the linear projection; EVR describes the scores before that normalization. All models use ordinary Euclidean K-means with $K=2$, K-means++ initialization, ten restarts, seed 42, Lloyd updates, 300 maximum iterations and tolerance $10^{-4}$. Reference labels are excluded from every fitting call.
+
+Internal indices use the complete sample in each representation. Dunn diameters and silhouette are calculated from full Euclidean pair distances. DB uses empirical cluster means and is checked against the library implementation for dense representations. Tables~\ref{tab:base-internal}--\ref{tab:base-times} retain the saved results; timing distinguishes representation construction, fitting and validation.
+
+\begin{table}[htbp]
+\centering\footnotesize
+\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.12}
+\caption{Dedicated BASEHOCK internal validation in each representation's own geometry.}
+\label{tab:base-internal}
+\begin{tabular}{lrrrrr}
+\toprule
+\textbf{Representation} & \textbf{Dimensions} & \textbf{WCSS} & \textbf{DB} & \textbf{Dunn} & \textbf{Silhouette} \tabularnewline
+\midrule
+Original & 4862 & 1,917.775009 & 11.720460 & 0.118357 & 0.006944 \tabularnewline
+SVD 2 & 2 & 89.623494 & 0.453613 & 0.715832 & 0.665976 \tabularnewline
+SVD 10 & 10 & 847.615358 & 2.041177 & 0.372407 & 0.189907 \tabularnewline
+SVD 50 & 50 & 1,561.330691 & 4.643607 & 0.235176 & 0.047078 \tabularnewline
+SVD 100 & 100 & 1,729.551870 & 6.162374 & 0.190922 & 0.027087 \tabularnewline
+SVD 200 & 200 & 1,825.549156 & 7.826947 & 0.160989 & 0.016613 \tabularnewline
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+\centering\small
+\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.12}
+\caption{Dedicated BASEHOCK external validation; NMI is geometrically normalized.}
+\label{tab:base-external}
+\begin{tabular}{lrrrr}
+\toprule
+\textbf{Representation} & \textbf{Purity} & \textbf{NMI} & \textbf{Rand} & \textbf{Jaccard} \tabularnewline
+\midrule
+Original & 0.964877 & 0.788939 & 0.932187 & 0.873013 \tabularnewline
+SVD 2 & 0.938284 & 0.666945 & 0.884128 & 0.792279 \tabularnewline
+SVD 10 & 0.963874 & 0.776061 & 0.930322 & 0.869668 \tabularnewline
+SVD 50 & 0.970898 & 0.810350 & 0.943462 & 0.892925 \tabularnewline
+SVD 100 & 0.970396 & 0.810809 & 0.942517 & 0.891253 \tabularnewline
+SVD 200 & 0.971902 & 0.825127 & 0.945355 & 0.896386 \tabularnewline
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+\centering\small
+\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.12}
+\caption{BASEHOCK recorded runtimes in seconds; shared TF-IDF preprocessing is excluded.}
+\label{tab:base-times}
+\begin{tabular}{lrrrr}
+\toprule
+\textbf{Representation} & \textbf{Build} & \textbf{K-means} & \textbf{Validation} & \textbf{Pipeline} \tabularnewline
+\midrule
+Original & 0.000000 & 0.118839 & 0.111136 & 0.118839 \tabularnewline
+SVD 2 & 2.032134 & 0.007560 & 0.102545 & 2.039694 \tabularnewline
+SVD 10 & 2.032042 & 0.012010 & 0.100524 & 2.044052 \tabularnewline
+SVD 50 & 2.032358 & 0.024961 & 0.099939 & 2.057319 \tabularnewline
+SVD 100 & 2.032894 & 0.046949 & 0.104718 & 2.079843 \tabularnewline
+SVD 200 & 2.034156 & 0.108904 & 0.114615 & 2.143060 \tabularnewline
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=.94\textwidth,height=.45\textheight,keepaspectratio,trim=0 19.2017bp 0 0,clip]{figures/basehock_03.png}
+\caption{Internal geometry and reference agreement over normalized SVD ranks.}
+\label{fig:base-ranks}
+\end{figure}
+
+The best tested reduced rank by geometric NMI is $p=200$: NMI 0.825127 versus 0.788939 for the original space. Its 24.310000-fold reduction retains 46.175857\% of centered variance before renormalization. The rank is at the upper boundary of the clustering grid, so no optimum outside that grid is established. Rank 2 has much higher silhouette (0.665976) but lower NMI (0.666945); geometric separation after projection is not the same as topic recovery.
+
+The selected rank is explicitly label-informed: all estimators are fitted without labels, but reference NMI is used afterward to choose the rank. Agreement on these same documents is therefore not an independent generalization estimate. Figure~\ref{fig:base-contingency} shows the resulting mapping, and Table~\ref{tab:base-pairs} records the pair counts behind the external scores.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=.94\textwidth,height=.42\textheight,keepaspectratio,trim=0 19.2017bp 0 0,clip]{figures/basehock_04.png}
+\caption{BASEHOCK class-to-cluster correspondence in the original and selected 200-component spaces.}
+\label{fig:base-contingency}
+\end{figure}
+
+\begin{table}[htbp]
+\centering\footnotesize
+\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.12}
+\caption{BASEHOCK unordered pair counts and mutual information (bits).}
+\label{tab:base-pairs}
+\begin{tabular}{lrrrrr}
+\toprule
+\textbf{Space} & \textbf{$N_{11}$} & \textbf{$N_{10}$} & \textbf{$N_{01}$} & \textbf{$N_{00}$} & \textbf{MI} \tabularnewline
+\midrule
+Original & 925,417 & 66,605 & 68,005 & 925,001 & 0.788534 \tabularnewline
+SVD 200 & 938,413 & 53,609 & 54,863 & 938,143 & 0.824747 \tabularnewline
+\bottomrule
+\end{tabular}
+\end{table}
+
+In the original space, 979 of 994 label-1 documents and 944 of 999 label-2 documents occupy their dominant clusters. The selected representation increases these counts to 985 and 952. Both split and merged pair counts decrease. The comparison retains all 1,993 documents, including the three duplicate records.
+
+Selected K-means fitting takes 0.108904 seconds, compared with 0.118839 seconds originally. Charging the common 500-component decomposition used in this workflow, selected construction plus fitting takes 2.143060 seconds. That shared construction cost is attributed to each candidate option but is not summed as independently repeated decompositions. A dedicated rank-200 SVD could cost differently. Full-pair validation and common TF-IDF preparation are measured separately and excluded from the pipeline total.
+
+\subsection{Task 4: random feature subspaces and three-way comparison}
+For each feature seed $s=0,\ldots,19$, the notebook samples $m=200$ original columns uniformly without replacement, sorts their indices and constructs
+\[
+R_s=\operatorname{rowL2}(Z_{:J_s}),\qquad |J_s|=200.
+\]
+Feature seeds vary while K-means retains seed 42 and all other settings. Original IDF weights are preserved to isolate feature restriction from newly estimated term weighting. A coordinate is retained with probability $m/d=0.041135$, or 4.113534\% of original feature identities.
+
+Documents with no retained term remain zero rows; they are not removed or label-imputed. Their distance to a unit row is one and to another zero row is zero, so cosine interpretation no longer applies to those pairs. The mean zero-row count is 325.100000 with SD 69.680398, ranging from 223 to 510; mean coverage is 83.687908\%. These rows can create apparently compact groups without topic information.
+
+\begin{table}[htbp]
+\centering\small
+\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.12}
+\caption{Dedicated BASEHOCK random-subspace variability over all 20 seeds; SD uses ddof=1.}
+\label{tab:base-random}
+\begin{tabular}{lrrrr}
+\toprule
+\textbf{Measure} & \textbf{Mean} & \textbf{Sample SD} & \textbf{Minimum} & \textbf{Maximum} \tabularnewline
+\midrule
+DB & 3.186209 & 0.621665 & 2.111523 & 4.226920 \tabularnewline
+Dunn & 0.370881 & 0.057611 & 0.291943 & 0.499399 \tabularnewline
+Silhouette & 0.087103 & 0.018799 & 0.053475 & 0.129941 \tabularnewline
+Purity & 0.538234 & 0.040788 & 0.501254 & 0.639739 \tabularnewline
+NMI & 0.031759 & 0.057818 & 0.000031 & 0.180475 \tabularnewline
+Rand & 0.505836 & 0.010466 & 0.499749 & 0.538823 \tabularnewline
+Jaccard & 0.432729 & 0.023836 & 0.396234 & 0.467155 \tabularnewline
+Zero rows & 325.100000 & 69.680398 & 223.000000 & 510.000000 \tabularnewline
+Pipeline (s) & 0.020423 & 0.004733 & 0.016554 & 0.033846 \tabularnewline
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=.94\textwidth,height=.45\textheight,keepaspectratio,trim=0 19.2017bp 0 0,clip]{figures/basehock_05.png}
+\caption{BASEHOCK random-feature NMI variation and its descriptive relationship with lexical coverage.}
+\label{fig:base-random}
+\end{figure}
+
+A mean plus or minus sample SD summarizes sampling variability, not a confidence interval. All seeds contribute; selecting the best random seed would overstate reliability. Sparse coordinate restriction can omit useful terms and their combinations, while SVD aggregates evidence from all original coordinates.
+
+\begin{table}[htbp]
+\centering\footnotesize
+\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.12}
+\caption{Three-way BASEHOCK comparison. The random column is mean $\pm$ sample SD over 20 seeds.}
+\label{tab:base-threeway}
+\begin{tabular}{lrrr}
+\toprule
+\textbf{Measure} & \textbf{Original} & \textbf{SVD 200} & \textbf{\shortstack{Random 200\\mean $\pm$ SD}} \tabularnewline
+\midrule
+Dimensions & 4,862 & 200 & 200 \tabularnewline
+DB & 11.720460 & 7.826947 & $3.186209\pm0.621665$ \tabularnewline
+Dunn & 0.118357 & 0.160989 & $0.370881\pm0.057611$ \tabularnewline
+Silhouette & 0.006944 & 0.016613 & $0.087103\pm0.018799$ \tabularnewline
+Purity & 0.964877 & 0.971902 & $0.538234\pm0.040788$ \tabularnewline
+NMI & 0.788939 & 0.825127 & $0.031759\pm0.057818$ \tabularnewline
+Rand & 0.932187 & 0.945355 & $0.505836\pm0.010466$ \tabularnewline
+Jaccard & 0.873013 & 0.896386 & $0.432729\pm0.023836$ \tabularnewline
+Zero rows & 0 & 0 & $325.100000\pm69.680398$ \tabularnewline
+Storage (MiB) & 1.544010 & 3.041077 & $0.069726\pm0.008188$ \tabularnewline
+Build (s) & 0.000000 & 2.034156 & $0.001120\pm0.000254$ \tabularnewline
+K-means (s) & 0.118839 & 0.108904 & $0.019303\pm0.004542$ \tabularnewline
+Validation (s) & 0.111136 & 0.114615 & $0.102627\pm0.025559$ \tabularnewline
+Pipeline (s) & 0.118839 & 2.143060 & $0.020423\pm0.004733$ \tabularnewline
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=.94\textwidth,height=.67\textheight,keepaspectratio,trim=0 19.2017bp 0 0,clip]{figures/basehock_06.png}
+\caption{BASEHOCK external agreement, silhouette and pipeline time. Only random-feature runs have sampling SD bars.}
+\label{fig:base-threeway}
+\end{figure}
+
+Random NMI is 0.031759 $\pm$ 0.057818, versus 0.825127 for the selected SVD model. Random purity is close to the majority-category baseline, despite a larger silhouette than the high-dimensional original space. Coverage loss and the altered geometry explain why those internal scores cannot substitute for external evidence. Random pipeline time averages 0.020423 seconds; the low cost accompanies substantial information loss.
+
+\subsection{Task 5: distance concentration and representation trade-offs}
+The same 20,000 sampled ordered pairs of distinct documents are used across representations, with replacement across pairs. Their distance coefficient of variation is $CV_d=s(d_{ij})/\overline{d_{ij}}$. Table~\ref{tab:base-distance} and Figure~\ref{fig:base-distance} provide direct evidence of distance concentration rather than inferring it from dimensionality alone.
+
+\begin{table}[htbp]
+\centering\footnotesize
+\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.12}
+\caption{Matched-pair distance concentration; the random column averages all 20 subspaces.}
+\label{tab:base-distance}
+\begin{tabular}{lrrr}
+\toprule
+\textbf{Statistic} & \textbf{Original} & \textbf{SVD 200} & \textbf{Random mean $\pm$ SD} \tabularnewline
+\midrule
+Pair-distance mean & 1.392456 & 1.363437 & $1.234934\pm0.031609$ \tabularnewline
+Pair-distance SD & 0.028850 & 0.063572 & $0.282881\pm0.033641$ \tabularnewline
+Pair-distance CV & 0.020719 & 0.046626 & $0.229876\pm0.033715$ \tabularnewline
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=.94\textwidth,height=.45\textheight,keepaspectratio,trim=0 19.2017bp 0 0,clip]{figures/basehock_07.png}
+\caption{Matched document-pair distance distributions. Random seed 19 is near the median NMI and is used only for this illustrative histogram.}
+\label{fig:base-distance}
+\end{figure}
+
+Original distances have mean 1.392456 and CV 0.020719; the selected SVD CV is 0.046626. The original representation concentrates distances tightly, yet its NMI remains strong. Concentration weakens relative distance contrast without making topic recovery impossible.
+
+SVD preserves global high-energy directions and can attenuate low-energy nuisance variation, consistent with the observed NMI gain. It does not optimize class discrimination, and discarded directions need not all be noise. Its coordinates are dense signed combinations of word features, reducing direct lexical interpretability. Moreover, the selected dense representation stores 3.041077 MiB versus 1.544010 MiB for sparse original TF-IDF: fewer coordinates do not necessarily mean fewer stored bytes. These figures exclude estimator parameters, the retained raw audit matrix and temporary pair-distance arrays.
+
+Random feature subspaces preserve selected coordinate identities and are inexpensive to construct, but omit most vocabulary evidence and create zero rows. In this experiment they are much weaker and seed-sensitive. The evidence favors the selected SVD representation for tested reference recovery, while the full sparse representation remains a strong baseline with no decomposition cost. The comparison is descriptive for this benchmark, and does not establish a universal rank, feature fraction or runtime advantage.
+
+\section{Supplementary BASEHOCK Experiment in the Spotify Notebook}
+\subsection{Protocol differences}
+The additional experiment is preserved here because its results cannot be merged into the main Part 2 table. It removes three repeated documents, leaving 1,990 rows with class counts 994 and 996. TF-IDF uses ordinary term frequency (\texttt{sublinear\_tf=False}, the default), followed by L2 normalization. Its silhouette uses cosine distance, NMI uses scikit-learn's arithmetic normalization, and ARI supplies a chance-adjusted external pair measure. Each reduced rank is fitted separately rather than taking prefixes of the main 500-component basis. Recorded times cover K-means fitting only.
+
+For ARI, let $a=\sum_{lk}\binom{n_{lk}}2$, $b=\sum_l\binom{n_{B_l}}2$, $c=\sum_k\binom{n_{C_k}}2$ and $T=\binom N2$. Then
+\[
+ARI=\frac{a-bc/T}{(b+c)/2-bc/T}.
+\]
+It is invariant to label numbering, equals one for identical partitions and is adjusted for chance; negative values are possible. These saved ARI values are retained without substituting Rand scores from the main experiment.
+
+\subsection{Variance, projection and clustering results}
+The 300-component variance study records cumulative EVR 0.0132, 0.0209, 0.0632, 0.2127, 0.3322, 0.4927 and 0.5993 at ranks 2, 3, 10, 50, 100, 200 and 300. Figures~\ref{fig:supp-scree} and~\ref{fig:supp-projection} reproduce that experiment. The separately fitted two-dimensional class means are $[0.163,0.080]$ and $[0.174,-0.075]$, showing directional separation with overlap. The quoted cumulative variance values come from the 300-component fit and are approximate context for the separately fitted display bases.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=.79\textwidth,height=.43\textheight,keepaspectratio]{figures/spotify_06.png}
+\caption{Supplementary 1,990-document BASEHOCK cumulative SVD variance using ordinary-TF weighting.}
+\label{fig:supp-scree}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=.94\textwidth,height=.46\textheight,keepaspectratio]{figures/spotify_07.png}
+\caption{Supplementary BASEHOCK 2D/3D projections; these use different fitted bases from the main Part 2 analysis.}
+\label{fig:supp-projection}
+\end{figure}
+
+\begin{table}[htbp]
+\centering\footnotesize
+\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.12}
+\caption{Supplementary BASEHOCK results exactly at the notebook's saved four-decimal precision.}
+\label{tab:supp-ranks}
+\begin{tabular}{lrrrrrr}
+\toprule
+\textbf{Space} & \textbf{\shortstack{Cosine\\silhouette}} & \textbf{DB} & \textbf{CH} & \textbf{ARI} & \textbf{\shortstack{Arithmetic\\NMI}} & \textbf{\shortstack{K-means\\time (s)}} \tabularnewline
+\midrule
+Original & 0.0137 & 11.5605 & 14.8488 & 0.8530 & 0.7737 & 0.2798 \tabularnewline
+SVD 2 & 0.8215 & 0.4602 & 6449.6430 & 0.7627 & 0.6595 & 0.0148 \tabularnewline
+SVD 10 & 0.2892 & 2.1211 & 414.7788 & 0.8419 & 0.7528 & 0.0569 \tabularnewline
+SVD 50 & 0.0799 & 4.7535 & 87.4410 & 0.8309 & 0.7392 & 0.0638 \tabularnewline
+SVD 100 & 0.0466 & 6.3327 & 49.4840 & 0.8493 & 0.7618 & 0.1134 \tabularnewline
+SVD 200 & 0.0294 & 7.9896 & 31.1034 & 0.8549 & 0.7713 & 0.3535 \tabularnewline
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=.79\textwidth,height=.44\textheight,keepaspectratio]{figures/spotify_08.png}
+\caption{Supplementary BASEHOCK quality trends over separately fitted SVD ranks.}
+\label{fig:supp-ranks}
+\end{figure}
+
+Rank 200 is selected by the largest reduced-space ARI, 0.8549, compared with 0.8530 in the original space. Arithmetic NMI is slightly lower, 0.7713 versus 0.7737. The external scores are essentially tied at this resolution; the small ARI difference is not treated as a substantive improvement. Much higher low-rank silhouette again shows that altered internal geometry does not guarantee better topic recovery.
+
+\subsection{Random coordinate restriction}
+The supplementary experiment samples $m\in\{100,500,1000,2000\}$ columns with seeds 0--9. It recomputes TF-IDF on selected count columns and excludes documents with no retained terms before fitting and evaluation. Thus each random run can use a different document subset. In contrast, the main experiment retains zero rows and fixes $m=200$. Their metrics should not be compared as if the populations and preprocessing were identical.
+
+\begin{table}[htbp]
+\centering\footnotesize
+\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.12}
+\caption{Supplementary random-subspace coverage and external variability over ten seeds per size.}
+\label{tab:supp-random}
+\begin{tabular}{lrrrrr}
+\toprule
+\textbf{m} & \textbf{\shortstack{Excluded\\mean}} & \textbf{\shortstack{Excluded\\SD}} & \textbf{\shortstack{Excluded\\range}} & \textbf{ARI mean $\pm$ SD} & \textbf{NMI mean $\pm$ SD} \tabularnewline
+\midrule
+100 & 675.9 & 90.8631 & 569--852 & $0.0085\pm0.0129$ & $0.0090\pm0.0121$ \tabularnewline
+500 & 69.2 & 28.2835 & 0--107 & $0.0123\pm0.0106$ & $0.0289\pm0.0241$ \tabularnewline
+1000 & 12.5 & 9.2406 & 0--28 & $0.0418\pm0.0459$ & $0.0657\pm0.0847$ \tabularnewline
+2000 & 0.5 & 0.7071 & 0--2 & $0.3684\pm0.3078$ & $0.3282\pm0.2655$ \tabularnewline
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+\centering\footnotesize
+\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.12}
+\caption{Supplementary random-subspace internal indices and K-means-only timings; mean $\pm$ sample SD.}
+\label{tab:supp-random-internal}
+\begin{tabular}{lrrrr}
+\toprule
+\textbf{m} & \textbf{\shortstack{Cosine\\silhouette}} & \textbf{DB} & \textbf{CH} & \textbf{\shortstack{Fit time\\(s)}} \tabularnewline
+\midrule
+100 & $0.1040\pm0.0487$ & $2.0946\pm0.3208$ & $122.3862\pm65.2171$ & $0.0415\pm0.0114$ \tabularnewline
+500 & $0.0225\pm0.0087$ & $4.4906\pm0.7750$ & $41.4546\pm12.6230$ & $0.0782\pm0.0103$ \tabularnewline
+1000 & $0.0136\pm0.0036$ & $7.2012\pm0.8685$ & $24.9264\pm4.1412$ & $0.1406\pm0.0567$ \tabularnewline
+2000 & $0.0126\pm0.0021$ & $10.3202\pm1.0233$ & $16.8932\pm1.7944$ & $0.2172\pm0.0793$ \tabularnewline
+\bottomrule
+\end{tabular}
+\end{table}
+
+At $m=2000$, mean ARI is 0.3684 with SD 0.3078 and observed range 0.0355--0.7910. The best tested size by mean ARI is therefore still much less reliable than full TF-IDF or SVD. Smaller subspaces omit many documents; at $m=100$, the excluded count ranges from 569 to 852. These results support the same qualitative concern about random coordinate loss, while their numerical differences from the main analysis arise under different protocols and populations.
+
+\section{Cross-Experiment Discussion}
+Spotify and Dry Bean use feature-standardized Euclidean geometry but have different purposes. Spotify profiles acoustic segments without external genre validation; Dry Bean compares the partition to seven reference varieties and selects eight cells for stronger external agreement. The choice of cluster count is a modeling decision supported by several criteria, not an automatic consequence of a known class count or one elbow curve.
+
+Across BASEHOCK experiments, very low-dimensional representations can look compact according to internal scores while losing topic alignment. SVD rotates and projects the complete feature set, whereas a random subspace restricts selected original axes. Neither operation optimizes labels during fitting. Their difference is how much evidence is combined or discarded, not simply the number of output coordinates. Dense scores can also require more memory than a much wider sparse input.
+
+Absolute WCSS, DB, silhouette and runtime values are not pooled across the three datasets or the two BASEHOCK protocols. Feature scaling, document inclusion, distance metric, NMI normalization and hardware differ. Labels used for retrospective parameter selection do not supply an independent estimate of generalization. The report preserves those distinctions rather than presenting incomparable values as a single ranking.
+
+\clearpage
+\section{Summary of Contributions / Completed Work}
+\begin{itemize}
+\item \textbf{Part 1A --- Spotify:} standardized nine acoustic descriptors; compared random and K-means++ starts; swept cluster counts; selected a seven-cluster segmentation; evaluated internal separation and interpreted centroid profiles using sampled PCA displays.
+\item \textbf{Part 1B --- Dry Bean:} audited and deduplicated the workbook; standardized 16 morphological features; ran 40 single-start initialization trials and an 11-value cluster sweep; compared PCA displays; evaluated distortion, centroid separation, DB, Dunn, purity, information measures and pair-counting indices for the selected eight-cluster model.
+\item \textbf{Part 2 --- BASEHOCK:} audited sparse count data; applied sublinear TF-IDF and L2 normalization; studied a shared SVD basis and 2D/3D views; compared original and five reduced ranks; evaluated 20 matched-dimensional random subspaces with explicit zero-row handling; quantified coverage, distance concentration, storage and runtime trade-offs.
+\item \textbf{Supplementary experiment and reporting:} retained the separately executed deduplicated BASEHOCK protocol, its five reduced-rank fits and 40 random-feature trials; reproduced all saved PNG figures and reconciled lecture notation without changing recorded results.
+\end{itemize}
+
+\clearpage
+\begin{thebibliography}{9}
+\addcontentsline{toc}{section}{References}
+\raggedright
+\bibitem{assignment} \textit{TD-Clustering: Labwork 2 --- Clustering}. Supplied assignment specification, Parts 1 and 2.
+\bibitem{lecture} Nhat-Quang Doan. \textit{DM3 --- Clustering}. USTH course lecture slides, especially PDF pp.~44--48 and 53 (slide numbers 43--47 and 50).
+\bibitem{spotify-data} maharshipandya. \textit{Spotify Tracks Dataset}. Kaggle. \url{https://www.kaggle.com/datasets/maharshipandya/-spotify-tracks-dataset}. The analysis uses the Labwork 1 cleaned derivative, \texttt{train\_clean.csv}.
+\bibitem{drybean-data} UCI Machine Learning Repository. \textit{Dry Bean Dataset}. \url{https://archive.ics.uci.edu/dataset/602/dry+bean+dataset}.
+\bibitem{basehock-data} ASU/scikit-feature. \textit{Feature Selection Datasets: BASEHOCK}. \url{https://jundongl.github.io/scikit-feature/datasets.html}.
+\bibitem{sklearn} Scikit-learn developers. \textit{Clustering and decomposition documentation}. \url{https://scikit-learn.org/stable/modules/clustering.html}; \url{https://scikit-learn.org/stable/modules/generated/sklearn.decomposition.TruncatedSVD.html}.
+\bibitem{scipy} SciPy developers. \textit{SciPy documentation: MATLAB file loading and sparse matrices}. \url{https://docs.scipy.org/doc/scipy/reference/generated/scipy.io.loadmat.html}; \url{https://docs.scipy.org/doc/scipy/reference/sparse.html}.
+\bibitem{notebooks} Nguyen Minh Nhat and Nguyen Minh Hoang. \textit{Labwork 2 executed source notebooks}: \texttt{spotify\_data\_analysis.ipynb}, \texttt{dry\_bean\_kmeans.ipynb} and \texttt{basehock\_subspace.ipynb}. Local project files supplied with this report.
+\end{thebibliography}
+\end{document}
