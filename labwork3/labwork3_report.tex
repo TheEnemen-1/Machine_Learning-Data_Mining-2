@@ -1,0 +1,526 @@
+\documentclass[12pt, a4paper]{article}
+
+% --- BASIC PACKAGES & FONTS ---
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{graphicx}
+\usepackage{amsmath, amssymb}
+\usepackage{booktabs}      % Clean horizontal rules for tables
+\usepackage{float}         % Exact placement for figures/tables [H]
+\usepackage{caption}
+\usepackage{subcaption}    % Side-by-side figures
+\usepackage{hyperref}
+
+% --- PAGE MARGINS ---
+\usepackage[top=2.5cm, bottom=2.5cm, left=2.5cm, right=2.5cm, headheight=28pt]{geometry}
+
+% --- HEADER & FOOTER CONFIGURATION ---
+\usepackage{fancyhdr}
+\pagestyle{fancy}
+\fancyhf{}
+% Small USTH logo on top-left
+\fancyhead[L]{\includegraphics[height=0.75cm]{usth_logo.png}}
+% Course & Report title on top-right
+\fancyhead[R]{\small Machine Learning and Data Mining II - Report: Labwork 3}
+% Horizontal line under header
+\renewcommand{\headrulewidth}{0.5pt}
+% Centered page number in footer
+\fancyfoot[C]{\thepage}
+
+% --- CAPTION FORMATTING ---
+\captionsetup{labelfont=bf, font=small}
+
+% --- HYPERLINK STYLING ---
+\hypersetup{
+    colorlinks=true,
+    linkcolor=black,
+    citecolor=blue,
+    urlcolor=blue
+}
+
+\usepackage[none]{hyphenat}
+\sloppy
+
+\begin{document}
+\setlength{\emergencystretch}{1em}
+\hypersetup{pageanchor=false}
+\input{cover.tex}
+\thispagestyle{empty}
+\newpage
+\setcounter{page}{1}
+\hypersetup{pageanchor=true}
+\tableofcontents
+\newpage
+\newcommand{\reportfigure}[3]{%
+\begin{figure}[H]\centering
+\includegraphics[width=.83\textwidth,height=.36\textheight,keepaspectratio]{#1}
+\caption{#2}\label{#3}\end{figure}}
+\newcommand{\tabstart}[3]{\begin{table}[H]\centering\small
+\setlength{\tabcolsep}{5pt}\renewcommand{\arraystretch}{1.12}
+\caption{#1}\label{#2}\begin{tabular}{#3}\toprule}
+\newcommand{\tabend}{\bottomrule\end{tabular}\end{table}}
+
+\section*{Scope and Evidence}
+\addcontentsline{toc}{section}{Scope and Evidence}
+
+
+\begin{itemize}
+\item \textbf{Evidence:} Saved Image/Diabetes 130-US outputs and original/extracted figures cover Labwork 3~\cite{assignment,image-notebook,diabetes-notebook}; notebooks remain unchanged.
+\item \textbf{Protocol:} Image uses ten-fold, fold-fitted preprocessing; Diabetes uses five-fold with disclosed pre-scaling exceptions; CV selection differs from test exploration.
+\item \textbf{Interpretation:} Repeated test inspection limits confirmation; fold SD describes dispersion; recorded timings retain their original scopes and environments.
+\end{itemize}
+
+\section{K-Nearest Neighbors (KNN) Classification}
+\subsection{Introduction and Experimental Protocol}
+KNN is lazy and non-parametric: it stores instances, optionally indexes them, and predicts by uniform voting among $k$ Euclidean neighbors~\cite{lecture,sklearn}:
+\begin{equation}
+d(x,z)=\sqrt{\sum_{j=1}^{d}(x_j-z_j)^2},\qquad
+\widehat E=\frac{1}{n_{\mathrm{eval}}}\sum_i\mathbf{1}[\hat y_i\ne y_i]=1-\mathrm{Accuracy}.
+\label{eq:knn-error}
+\end{equation}
+Small neighborhoods favor flexibility and variance; larger neighborhoods increase smoothing and bias. At $k=1$, zero resubstitution error reflects self-inclusion; self-inclusion makes training resubstitution optimistic, especially for highly flexible neighborhoods.
+
+\begin{itemize}
+\item \textbf{Scaling:} Training means/SDs define Z-scores; training extrema define Min--Max. Both reweight squared distances; test uses the fitted transform; the chosen transform determines which attributes influence neighborhood membership.
+\item \textbf{CV:} StandardScaler inside Pipeline refits within each fold; minimum validation error selects $k$.
+\item \textbf{Dimensionality:} PCA maximizes variance. Centered $X_c=U\Sigma V^\top$ has covariance $V\Sigma^2V^\top/(n-1)$, linking PCA axes to right singular vectors; TruncatedSVD omits centering; retaining high variance can still discard low-variance directions useful for classification.
+\end{itemize}
+
+\subsection{Experiments on Dataset 1---UCI Image Segmentation}
+\subsubsection{Task 1.1: Dataset, cleaning, and class distribution}
+UCI regions cover $3\times3$ pixels in seven outdoor images~\cite{image-data}. Merging 210 and 2,100 rows yields 2,310 samples, 19 predictors, no missing values and 224 duplicates; deduplication and removal of constant \texttt{region-pixel-count} leave \textbf{2,086 samples and 18 features}.
+
+\tabstart{Image Segmentation class counts after cleaning and the stratified split.}{tab:image-classes}{lrrr}
+Class & All & Train & Test\\\midrule
+BRICKFACE & 297 & 237 & 60\\
+CEMENT & 300 & 240 & 60\\
+FOLIAGE & 299 & 239 & 60\\
+GRASS & 300 & 240 & 60\\
+PATH & 292 & 234 & 58\\
+SKY & 300 & 240 & 60\\
+WINDOW & 298 & 238 & 60\\\midrule
+Total & 2,086 & 1,668 & 418\\
+\tabend
+Table~\ref{tab:image-classes} and Figure~\ref{fig:image-classes} show near-balance. Deduplication prevents cross-split duplicates; evaluation is region-level rather than on unseen images; the split therefore measures prediction among sampled regions from the available image collection.
+\reportfigure{nhat_imaseg/figures/knn_class_distribution.png}{Cleaned Image Segmentation class distribution.}{fig:image-classes}
+
+\subsubsection{Task 1.2: Train/test split and baseline}
+Stratified 80/20 sampling, \texttt{random\_state=42}, gives 1,668 train/418 test samples. Unscaled $k=5$ gives \textbf{91.63\% accuracy and 0.0837 error}; subsequent validation fixes training-fitted StandardScaler independently of test comparisons across $k$.
+
+\subsubsection{Tasks 1.3--1.4: Neighborhood size and feature scaling}
+The same split tests fifteen odd values $k=1,3,\ldots,29$; multiclass ties remain possible with odd $k$. Table~\ref{tab:image-scaling} samples the complete curves in Figure~\ref{fig:image-scaling}.
+\tabstart{Image Segmentation test error at selected neighborhood sizes.}{tab:image-scaling}{rrrr}
+$k$ & Unscaled & Z-score & Min--Max\\\midrule
+1 & 0.0431 & 0.0431 & 0.0335\\
+3 & 0.0670 & 0.0622 & 0.0455\\
+5 & 0.0837 & 0.0646 & 0.0502\\
+29 & 0.1292 & 0.0789 & 0.0646\\
+\tabend
+\begin{itemize}
+\item \textbf{Smoothing:} Each representation has higher error at $k=29$ than $k=1$, consistent with oversmoothing; intermediate changes fluctuate.
+\item \textbf{Scaling:} Test error improves at 14/15 values with Z-scores and 15/15 with Min--Max.
+\item \textbf{Distance dominance:} Coordinate SDs are 72.8610/57.5022; \texttt{vedge-sd}/\texttt{hedge-sd} have across-sample SDs 45.1387/53.5167 and maxima 991.7184/1386.3292. Scaling reweights these against bounded ratios; their different units explain why raw geometric proximity can obscure useful texture information.
+\end{itemize}
+\reportfigure{nhat_imaseg/figures/knn_k_and_scaling.png}{Image Segmentation train/test error across neighborhood sizes and scaling methods.}{fig:image-scaling}
+
+\subsubsection{Task 1.5: PCA and TruncatedSVD}
+Train-fitted PCA/SVD use centered Z-scores at $k=3$; Table~\ref{tab:image-dr} and Figure~\ref{fig:image-dr} compare projections with both original references.
+\tabstart{Image Segmentation dimensionality reduction at $k=3$. PCA and SVD errors match at the displayed precision.}{tab:image-dr}{lrrr}
+Representation & Dimensions & Variance (\%) & Test error\\\midrule
+Unscaled original & 18 & 100.00 & 0.0670\\
+Standardized original & 18 & 100.00 & 0.0622\\
+PCA / SVD & 2 & 58.37 & 0.3565\\
+PCA / SVD & 5 & 79.39 & 0.0909\\
+PCA / SVD & 10 & 96.84 & 0.0646\\
+PCA / SVD & 12 & 99.37 & 0.0670\\
+\tabend
+\begin{itemize}
+\item \textbf{Compression:} Ten components retain 95\% or more variance, with error slightly above standardized 18D; centering aligns PCA/SVD subspaces up to numerical approximation.
+\item \textbf{Geometry:} Higher dimension can yield sparse, less distinctive neighborhoods; reduction preserves near-baseline accuracy here, with inference speed unmeasured; the unsupervised projection objective supplies compression rather than direct optimization of class boundaries.
+\end{itemize}
+\reportfigure{nhat_imaseg/figures/knn_pca_svd_comparison.png}{Image Segmentation PCA/SVD errors and original-space references at $k=3$.}{fig:image-dr}
+
+\subsubsection{Task 1.6: Selecting $k$ by ten-fold CV}
+The fold-fitted StandardScaler--KNN Pipeline searches fifteen candidates with shuffled stratified ten-fold CV, seed 42 (Table~\ref{tab:image-cv}; Figure~\ref{fig:image-cv}). Selection makes the minimum CV error optimistic.
+\tabstart{Image Segmentation CV-selected KNN and fixed-$k$ validation.}{tab:image-cv}{lr}
+Quantity & Saved value\\\midrule
+Selected $k$ & 1\\
+Mean ten-fold CV error & 0.0468\\
+Sample fold-error SD & 0.0138\\
+Held-out accuracy / error & 95.69\% / 0.0431\\
+Full search time (150 fits) & 1.74 s\\
+Fixed-$k$ ten-fold time (10 fits) & 0.0980 s\\
+LOOCV mistakes / error & 73/1,668 / 0.0438\\
+LOOCV time (1,668 fits) & 15.5437 s\\
+\tabend
+\reportfigure{nhat_imaseg/figures/knn_cv_selection.png}{Image Segmentation ten-fold CV selection; error bars show fold dispersion, not confidence intervals.}{fig:image-cv}
+
+\subsubsection{Task 1.7: LOOCV and computational cost}
+\begin{itemize}
+\item \textbf{Fold sizes:} LOOCV refits the Pipeline on 1,667 samples and averages 1,668 validation losses; ten-fold CV trains on 1,501--1,502.
+\item \textbf{Bias--variance:} LOOCV reduces training-size bias, but overlap of 1,666 observations can raise estimator dependence and variance.
+\end{itemize}
+
+\begin{itemize}
+\item \textbf{Distance cost:} Brute-force fixed-$k$ $K$-fold uses approximately $n^2(1-1/K)$ pairs; LOOCV uses $n(n-1)$, both $O(n^2d)$ for fixed $K$.
+\item \textbf{Repeated work:} Scaler fits cost $O(Knd)$ versus $O(n^2d)$, plus cloning/call overhead; Table~\ref{tab:image-cv} separates search and fixed-$k$ times; many small fits also prevent equal asymptotic distance cost from implying equal elapsed time.
+\end{itemize}
+
+\subsection{Experiments on Dataset 2---Diabetes 130-US Hospitals}
+\subsubsection{Task 1.1: Dataset and patient-level preprocessing}
+UCI records cover inpatient diabetes encounters, 1999--2008~\cite{diabetes-data,strack}: \textbf{101,766 encounters, 71,518 patients, and 50 columns}. Literal \texttt{None} remains a lab-test category; \texttt{?} denotes missingness.
+\begin{itemize}
+\item \textbf{Cleaning:} Retain the first file row per patient, exclude deceased/hospice discharges and invalid gender: 69,970 records. File order need not be chronological.
+\item \textbf{Representation:} Drop identifiers, weight, payer code and constant medications; group diagnoses, encode age/binary indicators, fill categorical missingness and one-hot encode. Raw missingness is 96.86\% for weight, 49.08\% for specialty and 39.56\% for payer code; these steps preserve clinical categories while making the heterogeneous inputs usable by distance-based methods.
+\item \textbf{Sampling:} Stratify 10,000 patients into 8,000/2,000 train/test; train-based constant-column pruning leaves 153 features. Pre-split categorical encoding remains a protocol limitation.
+\end{itemize}
+\tabstart{Diabetes class counts in the final experiment.}{tab:diabetes-classes}{lrrrr}
+Class & Train & Train (\%) & Test & Test (\%)\\\midrule
+NO & 4,742 & 59.28 & 1,185 & 59.25\\
+$>30$ days & 2,541 & 31.76 & 635 & 31.75\\
+$<30$ days & 717 & 8.96 & 180 & 9.00\\
+\tabend
+Table~\ref{tab:diabetes-classes}: always predicting NO gives 0.4075 error. Patient deduplication prevents cross-split repetition; temporal generalization remains untested; the imbalanced target makes minority recall essential alongside overall accuracy.
+
+\subsubsection{Task 1.2: Baseline KNN}
+\begin{itemize}
+\item \textbf{Baseline:} Unscaled $k=5$: train error 0.3347, test error \textbf{0.4390}, accuracy 0.5610, Macro-F1 0.3299; fit/predict evaluation takes 3.47 s.
+\item \textbf{Minority detection:} Only 1/180 early readmissions are detected; error exceeds the majority reference.
+\end{itemize}
+
+\subsubsection{Tasks 1.3--1.4: Neighborhood size and scaling}
+The sweep tests $k\in\{1,3,5,7,9,11,15,21,31,51,75,101\}$; Table~\ref{tab:diabetes-scaling} contrasts error and macro performance, with curves in Figures~\ref{fig:diabetes-k}--\ref{fig:diabetes-scaling}.
+\tabstart{Selected Diabetes KNN results; all rows here are descriptive test comparisons.}{tab:diabetes-scaling}{lrrr}
+Representation & $k$ & Test error & Macro-F1\\\midrule
+Unscaled & 1 & 0.5090 & 0.3556\\
+Unscaled baseline & 5 & 0.4390 & 0.3299\\
+Unscaled & 51 & 0.4030 & 0.2827\\
+Z-score & 3 & 0.4370 & 0.3792\\
+Z-score & 5 & 0.4185 & 0.3700\\
+Z-score & 31 & 0.4005 & 0.3087\\
+Min--Max & 31 & 0.4140 & 0.3024\\
+\tabend
+\begin{itemize}
+\item \textbf{Bias--variance:} At $k=1$, zero train error contrasts with 0.5090 test error; larger neighborhoods favor NO, minimizing unscaled test error at $k=51$.
+\item \textbf{Scaling:} Age/count predictors hold 98.26\% of raw variance; Z-scores increase encoded-feature influence, including rare dummy categories; rare indicators can contribute strongly even when supported by few training observations.
+\item \textbf{Objectives:} Z-score $k=3$ leads displayed test Macro-F1 (0.3792); $k=31$ lowers error to 0.4005, illustrating distinct objectives.
+\end{itemize}
+\reportfigure{report_figures/diabetes_cell20_output02.png}{Diabetes unscaled KNN: neighborhood size, train/test error and Macro-F1.}{fig:diabetes-k}
+\reportfigure{report_figures/diabetes_cell23_output02.png}{Diabetes test error under raw, Min--Max and Z-score representations.}{fig:diabetes-scaling}
+
+\subsubsection{Task 1.5: PCA and uncentered TruncatedSVD}
+At $k=11$, PCA uses centered Z-scores; SVD uses \texttt{StandardScaler(with\_mean=False)}. Table~\ref{tab:diabetes-dr} samples the nine dimensions plotted in Figure~\ref{fig:diabetes-dr}; centering explains differing projections.
+\tabstart{Diabetes reduction at $k=11$; times cover KNN fit/predict after projection, excluding reducer fitting.}{tab:diabetes-dr}{lrrrr}
+Representation & $d$ & Variance (\%) & Test error & Time (s)\\\midrule
+Full Z-score & 153 & 100.00 & 0.4040 & 0.812\\
+PCA & 2 & 4.89 & 0.4325 & 0.073\\
+SVD & 2 & 3.19 & 0.4510 & 0.087\\
+PCA & 50 & 57.29 & 0.4200 & 0.349\\
+SVD & 50 & 56.16 & 0.4175 & 0.262\\
+PCA & 125 & 99.76 & 0.4055 & 0.555\\
+SVD & 125 & 99.58 & 0.4065 & 0.789\\
+\tabend
+\begin{itemize}
+\item \textbf{Variance:} Two PCs retain 4.89\% versus 58.37\% for Image Segmentation; strong compression generally raises error.
+\item \textbf{Cost:} PCA at 125D approaches baseline performance; its timer excludes reducer fitting/transformation; the reported reduction timing therefore isolates the lower-dimensional neighbor calculation.
+\end{itemize}
+\reportfigure{report_figures/diabetes_cell26_output02.png}{Diabetes cumulative retained variance and KNN error under PCA/SVD.}{fig:diabetes-dr}
+
+\subsubsection{Task 1.6: Five-fold CV selection}
+\begin{itemize}
+\item \textbf{Selection:} The fold-fitted Pipeline searches $k\in\{1,3,5,7,9,11,15,21,31,41,51,75,101\}$: \textbf{$k=101$}, CV error \textbf{0.4049}, SD 0.0020; two-metric grid time 44.26 s.
+\item \textbf{Refit:} Test accuracy is \textbf{0.5975}, error \textbf{0.4025}, Macro-F1 \textbf{0.2668}.
+\end{itemize}
+
+\begin{itemize}
+\item \textbf{Error pattern:} Figure~\ref{fig:diabetes-cv} records 1,177/1,185 NO detections, 18/635 late and 0/180 early readmissions.
+\item \textbf{Selection boundary:} Accuracy favors the majority; the largest tested $k$ wins only within this grid; further smoothing could still change the optimum beyond the tested range.
+\end{itemize}
+\reportfigure{report_figures/diabetes_cell29_output03.png}{Diabetes five-fold Pipeline CV and the selected KNN test confusion matrix.}{fig:diabetes-cv}
+
+\subsubsection{Task 1.7: LOOCV and timing comparison}
+Table~\ref{tab:diabetes-loo} distinguishes selection from timed validation: the latter reuses \emph{pre-scaled} \texttt{X\_train\_std}, exposing validation-fold feature statistics to the scaler.
+\tabstart{Diabetes validation at $k=101$: selection and timed protocols are different.}{tab:diabetes-loo}{lrrr}
+Protocol & Train/fold & Error & Time (s)\\\midrule
+Five-fold Pipeline selection & 6,400 & 0.4049 & 44.26$^\dagger$\\
+Five-fold, pre-scaled, fixed $k$ & 6,400 & 0.4054 & 0.99\\
+LOOCV, pre-scaled, fixed $k$ & 7,999 & 0.4050 & 98.17\\
+Held-out final model & 8,000 & 0.4025 & ---\\
+\tabend
+\noindent\small $^\dagger$Full two-metric selection grid; fixed-$k$ timing is separate.\normalsize
+
+\begin{itemize}
+\item \textbf{Recorded estimates:} The fixed-$k$ timing ratio is 99.4; selection error 0.4049 differs from LOOCV by 0.0001, while timed five-fold error is 0.4054.
+\item \textbf{Dependence:} Folds overlap on 7,998 observations; Bernoulli SE 0.0055 ignores dependence. Fast-curve self-exclusion assumes the first zero-distance neighbor is the query, which feature ties can violate; the explicit single-setting validation and fast full-curve shortcut should remain distinguishable.
+\end{itemize}
+\reportfigure{report_figures/diabetes_cell32_output02.png}{Saved Diabetes CV/LOOCV curves; preprocessing and self-exclusion limitations are stated in the text.}{fig:diabetes-loo}
+
+\subsection{Cross-Dataset Comparison for KNN}
+\tabstart{KNN synthesis using CV-selected standardized models, not test-sweep winners.}{tab:knn-cross}{lrr}
+Quantity & Image Segmentation & Diabetes\\\midrule
+Train samples / features & 1,668 / 18 & 8,000 / 153\\
+Classes & 7, near-balanced & 3, imbalanced\\
+CV folds / selected $k$ & 10 / 1 & 5 / 101\\
+Selection CV error & 0.0468 & 0.4049\\
+Final test accuracy & 0.9569 & 0.5975\\
+Final test error & 0.0431 & 0.4025\\
+Final Macro-F1 & 0.9570 & 0.2668\\
+LOOCV error & 0.0438 & 0.4050$^*$\\
+\tabend
+\noindent\small $^*$Diabetes LOOCV uses pre-scaled inputs.\normalsize
+\begin{itemize}
+\item \textbf{Scaling:} The Image test sweep favors Min--Max; Diabetes favors Z-scores.
+\item \textbf{Neighborhoods:} Image supports local decisions; Diabetes smoothing sacrifices minority recall (Table~\ref{tab:knn-cross}).
+\item \textbf{Reduction:} Centered Image PCA/SVD agree; Diabetes compares centered PCA with uncentered SVD. Compression approaches full-space error; the different centering choices account for the contrasting projection behavior.
+\item \textbf{Validation cost:} LOOCV is slower in both recorded protocols.
+\end{itemize}
+
+\clearpage
+\section{Support Vector Machine (SVM) Classification}
+\subsection{Introduction and Experimental Protocol}
+For binary $w^\top x+b=0$, $y_i\in\{-1,+1\}$, canonical one-sided margin is $1/\|w\|$ and full width $2/\|w\|$. Soft margin permits violations~\cite{lecture,cortes}:
+\begin{equation}
+\min_{w,b,\xi}\frac12\|w\|^2+C\sum_i\xi_i,
+\quad y_i(w^\top x_i+b)\ge1-\xi_i,\quad \xi_i\ge0.
+\label{eq:svm-primal}
+\end{equation}
+The dual is
+\begin{equation}
+\max_\alpha\sum_i\alpha_i-\frac12\sum_{ij}\alpha_i\alpha_jy_iy_jK(x_i,x_j),
+\quad 0\le\alpha_i\le C,\quad \sum_i\alpha_iy_i=0.
+\label{eq:svm-dual}
+\end{equation}
+Nonzero dual coefficients identify support vectors; larger $C$ penalizes violations. Positive slack can preserve correct classification; scaling changes inner products, RBF distances and the norm geometry in Equation~\ref{eq:svm-primal}; this links representation choices directly to the optimization objective.
+
+The kernel trick evaluates $K(x,z)=\langle\phi(x),\phi(z)\rangle$ without explicit feature maps:
+\begin{align}
+K_{\mathrm{linear}}(x,z)&=x^\top z,\\
+K_{\mathrm{poly}}(x,z)&=(\gamma x^\top z+r)^q,\\
+K_{\mathrm{RBF}}(x,z)&=\exp[-\gamma\|x-z\|^2],\qquad \gamma=(2\sigma^2)^{-1}.
+\label{eq:kernels}
+\end{align}
+The slide uses $\gamma=r=1$; Image uses $r=1$ and tuned gamma, Diabetes $r=0$. Higher RBF gamma localizes similarity.
+
+OvO fits $M(M-1)/2$ pairwise models; OvR fits $M$ class-versus-rest models~\cite{hsu}. Native SVC remains OvO when \texttt{decision\_function\_shape='ovr'} returns $M$ uncalibrated score columns~\cite{sklearn}.
+
+\subsection{Experiments on Dataset 1---UCI Image Segmentation}
+\subsubsection{Tasks 2.1--2.2: Continuity, distributions, and linear separability}
+SVM reconstructs Table~\ref{tab:image-classes}' split in a fresh kernel, preserving Part 1. Pipeline scaling stays train-fitted; PCA retains 58.37\% (Figures~\ref{fig:image-pca}--\ref{fig:image-box}).
+\reportfigure{nhat_imaseg/figures/svm_train_pca_2d.png}{Image Segmentation training-only PCA projection.}{fig:image-pca}
+\reportfigure{nhat_imaseg/figures/svm_train_feature_distributions.png}{Image Segmentation training feature distributions; boxplots omit outlier markers.}{fig:image-box}
+
+LP tests $y_i(w^\top x_i+b)\ge1$ with unrestricted $w,b$, verifies feasible margins at $10^{-6}$, and retries unresolved HiGHS outcomes with interior-point solving/presolve disabled. Table~\ref{tab:image-lp} covers 28 full-space train tests.
+\tabstart{Image Segmentation full-space LP separability checks.}{tab:image-lp}{lrrr}
+Decomposition & Feasible & Infeasible & Unresolved\\\midrule
+OvO: 21 pairs & 19 & 2 & 0\\
+OvR: seven classes & 4 & 3 & 0\\
+\tabend
+\begin{itemize}
+\item \textbf{Infeasible cases:} OvO: CEMENT--WINDOW and FOLIAGE--WINDOW; OvR: CEMENT, FOLIAGE and WINDOW.
+\item \textbf{Interpretation:} These distinct separability tests support investigating soft margins and kernels; the infeasible cases identify overlap in the original feature space rather than merely a projection.
+\end{itemize}
+
+\subsubsection{Task 2.3: Baseline kernel comparison}
+Table~\ref{tab:image-svm-baseline}: $C=1$, Polynomial/RBF gamma=scale, polynomial $q=3,r=1$; Polynomial leads on the shared ten training folds.
+\tabstart{Image Segmentation baseline SVM training-CV results.}{tab:image-svm-baseline}{lrrrr}
+Kernel & Train acc. & CV acc. & CV Macro-F1 & Train SVs\\\midrule
+Linear & 0.9515 & 0.9370 & 0.9371 & 370\\
+Polynomial & 0.9654 & 0.9532 & 0.9532 & 423\\
+RBF & 0.9436 & 0.9287 & 0.9282 & 610\\
+\tabend
+
+\subsubsection{Task 2.4: Hyperparameters and ten-fold CV}
+The C grid $\{0.01,0.1,1,10,100,1000\}$ combines with RBF gamma $\{\mathrm{scale},0.001,0.01,0.1,1\}$ or Polynomial $q\in\{2,3\}$, gamma $\in\{\mathrm{scale},0.01,0.1\}$, $r=1$: 6 Linear, 30 RBF, 36 Polynomial configurations; \textbf{72 candidates and 720 CV fits}, plus refits.
+
+With 500 MB caches, pilots converge: Linear C=1000 takes 0.4697 s; Polynomial C=1000, $q=3$, gamma=0.1, $r=1$ takes 0.0354 s. The full grid remains (Table~\ref{tab:image-svm-tuned}; Figures~\ref{fig:image-linear-c}--\ref{fig:image-sv-c}).
+\tabstart{Image Segmentation best training-CV settings per kernel. All three select C=100.}{tab:image-svm-tuned}{lrrrrr}
+Kernel & Gamma / $q$ & CV acc. & CV SD & Search (s) & SVs\\\midrule
+Linear & --- & 0.9526 & 0.0128 & 8.1241 & 269\\
+Polynomial & 0.1 / 2 & 0.9658 & 0.0196 & 21.9613 & 247\\
+RBF & 0.01 / --- & 0.9670 & 0.0160 & 48.0596 & 333\\
+\tabend
+\begin{itemize}
+\item \textbf{Selection:} Training-CV accuracy selects RBF, C=100, gamma=0.01.
+\item \textbf{Scale gamma:} Unit-variance centered train gives 0.055556, labeled approximately 0.056.
+\item \textbf{Support vectors:} C=0.01 to 1000 reduces observed SV fractions: Linear 0.6175 to 0.1565; Polynomial 0.7416 to 0.1427; RBF 1.0000 to 0.1571; fewer retained vectors reduce the representation used during prediction.
+\end{itemize}
+\reportfigure{nhat_imaseg/figures/svm_linear_C_validation.png}{Linear SVM C validation curve on Image Segmentation.}{fig:image-linear-c}
+\reportfigure{nhat_imaseg/figures/svm_rbf_C_gamma_heatmap.png}{Image Segmentation RBF mean CV accuracy with the numeric scale-gamma reference.}{fig:image-rbf-grid}
+\reportfigure{nhat_imaseg/figures/svm_support_fraction_C.png}{Support-vector fractions as C changes; other parameters are fixed at training-CV selections.}{fig:image-sv-c}
+
+\subsubsection{Task 2.5: Test metrics, ROC/AUC, and KNN comparison}
+After fixing all configurations, Table~\ref{tab:image-svm-test} reports test aggregates; Table~\ref{tab:image-class-report} and Figure~\ref{fig:image-confusion} detail selected RBF.
+\tabstart{Image Segmentation tuned-kernel test metrics.}{tab:image-svm-test}{lrrrr}
+Kernel & Accuracy & Error & Macro-F1 & Weighted-F1\\\midrule
+Linear & 0.9617 & 0.0383 & 0.9613 & 0.9611\\
+Polynomial & 0.9665 & 0.0335 & 0.9664 & 0.9663\\
+RBF & 0.9713 & 0.0287 & 0.9713 & 0.9712\\
+\tabend
+\tabstart{Selected Image RBF SVM: per-class and averaged test metrics.}{tab:image-class-report}{lrrrr}
+Class & Precision & Recall & F1 & Support\\\midrule
+BRICKFACE & 1.0000 & 0.9833 & 0.9916 & 60\\
+CEMENT & 0.9500 & 0.9500 & 0.9500 & 60\\
+FOLIAGE & 0.9365 & 0.9833 & 0.9593 & 60\\
+GRASS & 1.0000 & 1.0000 & 1.0000 & 60\\
+PATH & 1.0000 & 1.0000 & 1.0000 & 58\\
+SKY & 1.0000 & 1.0000 & 1.0000 & 60\\
+WINDOW & 0.9138 & 0.8833 & 0.8983 & 60\\\midrule
+Macro & 0.9715 & 0.9714 & 0.9713 & 418\\
+Weighted & 0.9713 & 0.9713 & 0.9712 & 418\\
+\tabend
+\begin{itemize}
+\item \textbf{Errors:} RBF misses 12/418: four WINDOW to FOLIAGE, three each CEMENT to WINDOW and WINDOW to CEMENT.
+\item \textbf{Residual overlap:} The other two errors are BRICKFACE/FOLIAGE to WINDOW; WINDOW is therefore the main source and destination of residual classification confusion.
+\end{itemize}
+\reportfigure{nhat_imaseg/figures/svm_best_confusion_matrices.png}{Image Segmentation selected RBF confusion matrices: counts and true-class row proportions.}{fig:image-confusion}
+
+\tabstart{Image Segmentation binary OvR AUCs from native SVC decision scores.}{tab:image-auc}{lr}
+Class / average & AUC\\\midrule
+BRICKFACE & 0.9985\\
+CEMENT & 0.9670\\
+FOLIAGE & 0.9954\\
+GRASS / PATH / SKY & 1.0000\\
+WINDOW & 0.9851\\
+Macro / support-weighted & 0.9923 / 0.9923\\
+\tabend
+\begin{itemize}
+\item \textbf{AUC computation:} Table~\ref{tab:image-auc} and Figure~\ref{fig:image-roc} align binary labels with score columns; macro averages class AUCs, weighted uses test supports.
+\item \textbf{Precision:} Both round to 0.9923; the plotted interpolated macro curve is separate from exact class-AUC averaging; using a common class order prevents score columns from being assigned to incorrect binary targets.
+\end{itemize}
+\reportfigure{nhat_imaseg/figures/svm_best_multiclass_roc.png}{Image Segmentation per-class OvR ROC curves from uncalibrated decision scores.}{fig:image-roc}
+
+\tabstart{Controlled Image Segmentation comparison: complete-Pipeline batch prediction on 418 test samples.}{tab:image-knn-svm}{lrrrr}
+Model & Accuracy & Stored rows & Median (ms) & IQR (ms)\\\midrule
+KNN, $k=1$ & 0.9569 & 1,668 & 4.4403 & 0.6161\\
+Native RBF SVM & 0.9713 & 333 & 10.0739 & 0.3361\\
+\tabend
+\begin{itemize}
+\item \textbf{Benchmark:} Table~\ref{tab:image-knn-svm}: three warm-ups, 51 repeats, complete-Pipeline prediction including scaling; fit/ROC scoring excluded.
+\item \textbf{Trade-off:} SVM makes six fewer errors but predicts slower; stored rows measure instances/support vectors rather than total model bytes; prediction also includes kernel evaluation or neighbor search and their implementation costs.
+\end{itemize}
+
+\subsubsection{Task 2.6: Explicit OvO versus OvR}
+For seven classes, OvO fits 21 models; OvR fits seven with roughly six negatives per positive. Actual OneVsOneClassifier/OneVsRestClassifier share fold-fitted outer scaling and RBF settings (Table~\ref{tab:image-strategies}).
+\tabstart{Image Segmentation explicit multiclass strategies under shared RBF settings.}{tab:image-strategies}{lrr}
+Quantity & OvO & OvR\\\midrule
+Binary models & 21 & 7\\
+CV accuracy / Macro-F1 & 0.9664 / 0.9665 & 0.9436 / 0.9430\\
+Test accuracy / Macro-F1 & 0.9713 / 0.9713 & 0.9522 / 0.9515\\
+SV occurrences / unique rows & 531 / 333 & 756 / 492\\
+Full-train fit (s) & 0.0426 & 0.0803\\
+Prediction median (ms) & 39.1225 & 22.1273\\
+Prediction IQR (ms) & 1.3313 & 0.6422\\
+\tabend
+\begin{itemize}
+\item \textbf{Runtime:} OvO fits faster but predicts slower; Python dispatch/aggregation adds overhead relative to native compiled libsvm.
+\item \textbf{Decisions:} Wrapper voting ties use confidence; native SVC defaults to class order. Matching 333 unique SVs cannot establish ties as the CV-gap cause; shared settings are not separately optimized; this comparison isolates the chosen decomposition under a common parameter setting.
+\end{itemize}
+
+\subsection{Experiments on Dataset 2---Diabetes 130-US Hospitals}
+\subsubsection{Tasks 2.1--2.2: Dataset continuity and separability diagnostics}
+The SVM study reuses 8,000/2,000 samples and 153 features (Table~\ref{tab:diabetes-classes}). Figure~\ref{fig:diabetes-projections}: PCA retains 4.89\% variance; LDA axes explain 67.03\%/32.97\% of discriminant variation.
+\reportfigure{report_figures/diabetes_cell36_output02.png}{Diabetes training-only PCA and supervised LDA projections.}{fig:diabetes-projections}
+\begin{itemize}
+\item \textbf{Geometry:} Class radii 10.92, 10.85, 11.12 exceed centroid distances 0.72, 1.03, 0.84.
+\item \textbf{Optimization:} LinearSVC train error remains 0.3926 at C=1 and C=100: evidence of poor linear fit, not a separability certificate; large regularization penalties remain empirical diagnostics rather than exact feasibility tests.
+\end{itemize}
+
+\subsubsection{Task 2.3: Baseline kernels}
+Five kernels are compared directly on test at C=1, gamma=scale, approximately 0.00654 for 153D Z-scores (Table~\ref{tab:diabetes-kernels}; Figure~\ref{fig:diabetes-kernels}), including sigmoid.
+\tabstart{Diabetes baseline SVC kernel comparison on standardized data.}{tab:diabetes-kernels}{lrrrrr}
+Kernel & Train err. & Test err. & Macro-F1 & SVs & Fit (s)\\\midrule
+Linear & 0.3972 & 0.3900 & 0.3142 & 7,763 & 41.17\\
+Polynomial, $q=2$ & 0.3321 & 0.4070 & 0.2984 & 6,690 & 8.49\\
+Polynomial, $q=3$ & 0.3120 & 0.4165 & 0.2867 & 7,254 & 9.48\\
+RBF & 0.3374 & 0.3900 & 0.3165 & 6,944 & 9.25\\
+Sigmoid & 0.4213 & 0.4030 & 0.3175 & 5,973 & 10.56\\
+\tabend
+\begin{itemize}
+\item \textbf{Kernel behavior:} Polynomial lowers train error without improving test error; Linear/RBF tie at 0.3900 test error.
+\item \textbf{RBF:} Macro-F1 is slightly higher and fit faster; this test-based comparison remains exploratory; the later CV search investigates RBF capacity under the recorded training protocol.
+\end{itemize}
+\reportfigure{report_figures/diabetes_cell39_output02.png}{Diabetes baseline SVM kernel test errors, macro scores, and fit times.}{fig:diabetes-kernels}
+
+\subsubsection{Task 2.4: RBF tuning}
+\begin{itemize}
+\item \textbf{Grid:} C $\in\{0.1,0.5,1,5,20\}$, gamma $\in\{0.0005,0.002,0.0065,0.02,0.08\}$; stratified \textbf{3,500-sample training subset}, five folds, 25 candidates/125 fits.
+\item \textbf{Selection/refit:} In 384.46 s, \textbf{C=20, gamma=0.0005} gives CV error 0.3957, train error 0.3687, CV Macro-F1 0.3133; the 8,000-sample refit gives accuracy 0.6090, error 0.3910, Macro-F1 0.3089.
+\end{itemize}
+
+\begin{itemize}
+\item \textbf{Capacity:} Figure~\ref{fig:diabetes-grid} separates error/Macro-F1; large C/gamma lower train error without validation gains.
+\item \textbf{CV limitation:} The scaler fits full train before subset/fold formation, exposing validation statistics; test remains excluded; fold independence would require fitting the scaler inside the validation procedure.
+\end{itemize}
+\reportfigure{report_figures/diabetes_cell42_output02.png}{Diabetes five-fold RBF search: error and Macro-F1 across the declared C--gamma grid.}{fig:diabetes-grid}
+
+\subsubsection{Task 2.5: Accuracy, minority recall, and ROC}
+Balanced weights $\mathrm{weight}_c=n/(M n_c)$ yield $C_c=C\,n/(M n_c)$. Both native RBF variants use C=20, gamma=0.0005 (Table~\ref{tab:diabetes-metrics}; Figure~\ref{fig:diabetes-evaluation}).
+\tabstart{Diabetes tuned native RBF test metrics; AUC in this table uses softmax-transformed decision scores.}{tab:diabetes-metrics}{lrr}
+Metric & Unweighted & Balanced\\\midrule
+Accuracy / error & 0.6090 / 0.3910 & 0.4980 / 0.5020\\
+Balanced accuracy (macro recall) & 0.3590 & 0.4454\\
+Macro precision & 0.7340 & 0.4287\\
+Macro-F1 & 0.3089 & 0.4202\\
+Weighted-F1 & 0.4981 & 0.5250\\
+Macro AUC (softmax scores) & 0.6028 & 0.6205\\
+Early-readmission recall & 0.0056 & 0.3389\\
+Early-readmission F1 & 0.0110 & 0.2017\\
+\tabend
+\begin{itemize}
+\item \textbf{Minority sensitivity:} Balanced penalties increase early detections from 1/180 to 61/180.
+\item \textbf{Trade-off:} NO recall falls 0.9755 to 0.5485; late-readmission recall rises 0.0961 to 0.4488. Clinical deployment remains unvalidated; higher sensitivity comes with additional false positives and lower overall accuracy.
+\end{itemize}
+
+\begin{itemize}
+\item \textbf{Aggregate AUC:} Softmax-transformed native scores yield 0.6028/0.6205; these scores remain uncalibrated.
+\item \textbf{Plotted ROC:} \emph{Raw} scores yield NO=0.637, $>30$=0.626, $<30$=0.573; softmax's sample-dependent denominator can change rankings, so the aggregate and plotted AUCs differ.
+\end{itemize}
+\reportfigure{report_figures/diabetes_cell45_output02.png}{Diabetes tuned native RBF confusion matrices and raw-score OvR ROC curves; aggregate table AUC uses a different score transformation.}{fig:diabetes-evaluation}
+
+\subsubsection{Task 2.6: Three-class OvO versus OvR}
+Both strategies fit three binaries: OvO subsets contain 7,283 (NO/$>30$), 5,459 (NO/$<30$), 3,258 ($>30$/$<30$) samples; OvR uses 8,000 each (Table~\ref{tab:diabetes-strategies}; Figure~\ref{fig:diabetes-strategies}).
+\tabstart{Diabetes explicit multiclass strategies; prediction times are single recorded batches, not repeated medians.}{tab:diabetes-strategies}{lrrrrr}
+Strategy & Error & Bal. acc. & Macro-F1 & Fit (s) & Pred. (s)\\\midrule
+OvO, unweighted & 0.3905 & 0.3609 & 0.3126 & 10.36 & 9.11\\
+OvR, unweighted & 0.3935 & 0.3565 & 0.3035 & 28.44 & 6.34\\
+OvO, balanced & 0.5040 & 0.4453 & 0.4196 & 12.64 & 12.80\\
+OvR, balanced & 0.4725 & 0.4484 & 0.4338 & 29.77 & 10.65\\
+\tabend
+\begin{itemize}
+\item \textbf{Runtime:} OvO fits faster; OvR predicts faster in both regimes.
+\item \textbf{Macro performance:} Balanced OvR leads displayed Macro-F1, weighted-F1 0.5467; settings remain shared, margins uncalibrated and tie causality unverified. Diabetes wrapper SV counts were not recorded; the native and explicit multiclass implementations must also be distinguished when interpreting performance.
+\end{itemize}
+\reportfigure{report_figures/diabetes_cell48_output02.png}{Diabetes OvO/OvR metrics and computational costs under unweighted and balanced penalties.}{fig:diabetes-strategies}
+
+\subsection{Cross-Dataset Synthesis: KNN versus SVM}
+\tabstart{Final comparison with explicit selection scope. Results are not estimates on a common task.}{tab:final-synthesis}{llrrr}
+Dataset & Model / selection & Accuracy & Error & Macro-F1\\\midrule
+Image & KNN, ten-fold-selected $k=1$ & 0.9569 & 0.0431 & 0.9570\\
+Image & RBF, ten-fold-selected & 0.9713 & 0.0287 & 0.9713\\
+Diabetes & KNN, five-fold-selected $k=101$ & 0.5975 & 0.4025 & 0.2668\\
+Diabetes & Native RBF, subset-CV-tuned & 0.6090 & 0.3910 & 0.3089\\
+Diabetes & Balanced OvR, shared settings & 0.5275 & 0.4725 & 0.4338\\
+\tabend
+\begin{itemize}
+\item \textbf{Image Segmentation:} RBF improves accuracy/Macro-F1 with fewer stored rows; KNN predicts faster (Table~\ref{tab:image-knn-svm}).
+\item \textbf{Diabetes:} Unweighted RBF improves overall accuracy; balanced penalties improve macro metrics while sacrificing accuracy.
+\item \textbf{Validation:} Image and Diabetes KNN selection refit scaling per fold; Diabetes LOOCV/SVM tuning retain pre-scaling limitations.
+\item \textbf{Synthesis:} Tables~\ref{tab:knn-cross} and \ref{tab:final-synthesis} summarize these protocol-specific results.
+\end{itemize}
+
+\clearpage
+\begin{thebibliography}{99}
+\addcontentsline{toc}{section}{References}
+\bibitem{assignment} Machine Learning and Data Mining II. \emph{Labwork 3: Classification I}. Supplied assignment, \texttt{TD- Classification I.pdf}, Sections 1--2.
+\bibitem{lecture} N.-Q. Doan. \emph{Classification}. Course slides, \texttt{DM4 - Classification.pdf}, especially slides 11--19, 20--23 and 30--55.
+\bibitem{image-data} UCI Machine Learning Repository. \emph{Image Segmentation}. Dataset 50. \url{https://archive.ics.uci.edu/dataset/50/image+segmentation}.
+\bibitem{diabetes-data} UCI Machine Learning Repository. \emph{Diabetes 130-US Hospitals for Years 1999--2008}. Dataset 296. \url{https://archive.ics.uci.edu/dataset/296/diabetes+130-us+hospitals+for+years+1999-2008}.
+\bibitem{strack} B. Strack et al. ``Impact of HbA1c Measurement on Hospital Readmission Rates: Analysis of 70,000 Clinical Database Patient Records.'' \emph{BioMed Research International}, 2014, Article 781670. \url{https://doi.org/10.1155/2014/781670}.
+\bibitem{sklearn} F. Pedregosa et al. ``Scikit-learn: Machine Learning in Python.'' \emph{Journal of Machine Learning Research}, 12:2825--2830, 2011. Documentation: \url{https://scikit-learn.org/stable/}.
+\bibitem{cortes} C. Cortes and V. Vapnik. ``Support-vector networks.'' \emph{Machine Learning}, 20:273--297, 1995. \url{https://doi.org/10.1007/BF00994018}.
+\bibitem{hsu} C.-W. Hsu and C.-J. Lin. ``A comparison of methods for multiclass support vector machines.'' \emph{IEEE Transactions on Neural Networks}, 13(2):415--425, 2002. \url{https://doi.org/10.1109/72.991427}.
+\bibitem{image-notebook} N. M. Nhat. \emph{Image Segmentation: KNN and SVM experiments}. Submitted notebook, \texttt{nhat\_imaseg/classification\_imaseg.ipynb}, saved outputs.
+\bibitem{diabetes-notebook} N. M. Hoang. \emph{Diabetes readmission: KNN and SVM experiments}. Submitted notebook, \texttt{hoang-report/labwork3-report.ipynb}, saved outputs.
+\end{thebibliography}
+\end{document}
