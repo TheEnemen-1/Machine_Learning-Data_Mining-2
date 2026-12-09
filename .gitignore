@@ -24,3 +24,13 @@ Thumbs.db
 tools/
 
 .clustering-runtime/
+
+# Export archives and LaTeX build files
+*.zip
+*.aux
+*.log
+*.out
+*.toc
+*.synctex.gz
+*.fls
+*.fdb_latexmk
