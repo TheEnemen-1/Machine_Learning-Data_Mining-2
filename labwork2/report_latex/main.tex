@@ -71,7 +71,7 @@
 \addcontentsline{toc}{section}{Introduction}
 This labwork applies K-means to Spotify audio descriptors and Dry Bean morphology, then compares original, SVD-reduced and random-feature representations of BASEHOCK documents. The structure follows the four tasks of Part 1 and five tasks of Part 2 in the assignment~\cite{assignment}. The common questions are how initialization and representation affect the fitted partition, how the number of clusters is selected, and whether internal separation agrees with external labels~\cite{lecture}.
 
-All numerical results and figures are taken from the saved outputs of the three submitted notebooks. No estimator was refitted for this report. Values retain their saved printed precision; recorded times belong to their respective execution environments. The dedicated BASEHOCK notebook supplies the main Part 2 results. The additional BASEHOCK experiment inside the Spotify notebook is retained separately because it removes duplicates and uses different term weighting, silhouette distance and NMI normalization.
+All numerical results and figures are taken from the saved outputs of the three submitted notebooks. No estimator was refitted for this report. Values retain their saved printed precision; recorded times belong to their respective execution environments. The dedicated BASEHOCK notebook supplies the main Part 2 results.
 
 \section{Common Clustering Protocol and Validation}
 \subsection{K-means and centroid initialization}
@@ -801,106 +801,12 @@ SVD preserves global high-energy directions and can attenuate low-energy nuisanc
 
 Random feature subspaces preserve selected coordinate identities and are inexpensive to construct, but omit most vocabulary evidence and create zero rows. In this experiment they are much weaker and seed-sensitive. The evidence favors the selected SVD representation for tested reference recovery, while the full sparse representation remains a strong baseline with no decomposition cost. The comparison is descriptive for this benchmark, and does not establish a universal rank, feature fraction or runtime advantage.
 
-\section{Supplementary BASEHOCK Experiment in the Spotify Notebook}
-\subsection{Protocol differences}
-The additional experiment is preserved here because its results cannot be merged into the main Part 2 table. It removes three repeated documents, leaving 1,990 rows with class counts 994 and 996. TF-IDF uses ordinary term frequency (\texttt{sublinear\_tf=False}, the default), followed by L2 normalization. Its silhouette uses cosine distance, NMI uses scikit-learn's arithmetic normalization, and ARI supplies a chance-adjusted external pair measure. Each reduced rank is fitted separately rather than taking prefixes of the main 500-component basis. Recorded times cover K-means fitting only.
-
-For ARI, let $a=\sum_{lk}\binom{n_{lk}}2$, $b=\sum_l\binom{n_{B_l}}2$, $c=\sum_k\binom{n_{C_k}}2$ and $T=\binom N2$. Then
-\[
-ARI=\frac{a-bc/T}{(b+c)/2-bc/T}.
-\]
-It is invariant to label numbering, equals one for identical partitions and is adjusted for chance; negative values are possible. These saved ARI values are retained without substituting Rand scores from the main experiment.
-
-\subsection{Variance, projection and clustering results}
-The 300-component variance study records cumulative EVR 0.0132, 0.0209, 0.0632, 0.2127, 0.3322, 0.4927 and 0.5993 at ranks 2, 3, 10, 50, 100, 200 and 300. Figures~\ref{fig:supp-scree} and~\ref{fig:supp-projection} reproduce that experiment. The separately fitted two-dimensional class means are $[0.163,0.080]$ and $[0.174,-0.075]$, showing directional separation with overlap. The quoted cumulative variance values come from the 300-component fit and are approximate context for the separately fitted display bases.
-
-\begin{figure}[htbp]
-\centering
-\includegraphics[width=.79\textwidth,height=.43\textheight,keepaspectratio]{figures/spotify_06.png}
-\caption{Supplementary 1,990-document BASEHOCK cumulative SVD variance using ordinary-TF weighting.}
-\label{fig:supp-scree}
-\end{figure}
-
-\begin{figure}[htbp]
-\centering
-\includegraphics[width=.94\textwidth,height=.46\textheight,keepaspectratio]{figures/spotify_07.png}
-\caption{Supplementary BASEHOCK 2D/3D projections; these use different fitted bases from the main Part 2 analysis.}
-\label{fig:supp-projection}
-\end{figure}
-
-\begin{table}[htbp]
-\centering\footnotesize
-\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.12}
-\caption{Supplementary BASEHOCK results exactly at the notebook's saved four-decimal precision.}
-\label{tab:supp-ranks}
-\begin{tabular}{lrrrrrr}
-\toprule
-\textbf{Space} & \textbf{\shortstack{Cosine\\silhouette}} & \textbf{DB} & \textbf{CH} & \textbf{ARI} & \textbf{\shortstack{Arithmetic\\NMI}} & \textbf{\shortstack{K-means\\time (s)}} \tabularnewline
-\midrule
-Original & 0.0137 & 11.5605 & 14.8488 & 0.8530 & 0.7737 & 0.2798 \tabularnewline
-SVD 2 & 0.8215 & 0.4602 & 6449.6430 & 0.7627 & 0.6595 & 0.0148 \tabularnewline
-SVD 10 & 0.2892 & 2.1211 & 414.7788 & 0.8419 & 0.7528 & 0.0569 \tabularnewline
-SVD 50 & 0.0799 & 4.7535 & 87.4410 & 0.8309 & 0.7392 & 0.0638 \tabularnewline
-SVD 100 & 0.0466 & 6.3327 & 49.4840 & 0.8493 & 0.7618 & 0.1134 \tabularnewline
-SVD 200 & 0.0294 & 7.9896 & 31.1034 & 0.8549 & 0.7713 & 0.3535 \tabularnewline
-\bottomrule
-\end{tabular}
-\end{table}
-
-\begin{figure}[htbp]
-\centering
-\includegraphics[width=.79\textwidth,height=.44\textheight,keepaspectratio]{figures/spotify_08.png}
-\caption{Supplementary BASEHOCK quality trends over separately fitted SVD ranks.}
-\label{fig:supp-ranks}
-\end{figure}
-
-Rank 200 is selected by the largest reduced-space ARI, 0.8549, compared with 0.8530 in the original space. Arithmetic NMI is slightly lower, 0.7713 versus 0.7737. The external scores are essentially tied at this resolution; the small ARI difference is not treated as a substantive improvement. Much higher low-rank silhouette again shows that altered internal geometry does not guarantee better topic recovery.
-
-\subsection{Random coordinate restriction}
-The supplementary experiment samples $m\in\{100,500,1000,2000\}$ columns with seeds 0--9. It recomputes TF-IDF on selected count columns and excludes documents with no retained terms before fitting and evaluation. Thus each random run can use a different document subset. In contrast, the main experiment retains zero rows and fixes $m=200$. Their metrics should not be compared as if the populations and preprocessing were identical.
-
-\begin{table}[htbp]
-\centering\footnotesize
-\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.12}
-\caption{Supplementary random-subspace coverage and external variability over ten seeds per size.}
-\label{tab:supp-random}
-\begin{tabular}{lrrrrr}
-\toprule
-\textbf{m} & \textbf{\shortstack{Excluded\\mean}} & \textbf{\shortstack{Excluded\\SD}} & \textbf{\shortstack{Excluded\\range}} & \textbf{ARI mean $\pm$ SD} & \textbf{NMI mean $\pm$ SD} \tabularnewline
-\midrule
-100 & 675.9 & 90.8631 & 569--852 & $0.0085\pm0.0129$ & $0.0090\pm0.0121$ \tabularnewline
-500 & 69.2 & 28.2835 & 0--107 & $0.0123\pm0.0106$ & $0.0289\pm0.0241$ \tabularnewline
-1000 & 12.5 & 9.2406 & 0--28 & $0.0418\pm0.0459$ & $0.0657\pm0.0847$ \tabularnewline
-2000 & 0.5 & 0.7071 & 0--2 & $0.3684\pm0.3078$ & $0.3282\pm0.2655$ \tabularnewline
-\bottomrule
-\end{tabular}
-\end{table}
-
-\begin{table}[htbp]
-\centering\footnotesize
-\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.12}
-\caption{Supplementary random-subspace internal indices and K-means-only timings; mean $\pm$ sample SD.}
-\label{tab:supp-random-internal}
-\begin{tabular}{lrrrr}
-\toprule
-\textbf{m} & \textbf{\shortstack{Cosine\\silhouette}} & \textbf{DB} & \textbf{CH} & \textbf{\shortstack{Fit time\\(s)}} \tabularnewline
-\midrule
-100 & $0.1040\pm0.0487$ & $2.0946\pm0.3208$ & $122.3862\pm65.2171$ & $0.0415\pm0.0114$ \tabularnewline
-500 & $0.0225\pm0.0087$ & $4.4906\pm0.7750$ & $41.4546\pm12.6230$ & $0.0782\pm0.0103$ \tabularnewline
-1000 & $0.0136\pm0.0036$ & $7.2012\pm0.8685$ & $24.9264\pm4.1412$ & $0.1406\pm0.0567$ \tabularnewline
-2000 & $0.0126\pm0.0021$ & $10.3202\pm1.0233$ & $16.8932\pm1.7944$ & $0.2172\pm0.0793$ \tabularnewline
-\bottomrule
-\end{tabular}
-\end{table}
-
-At $m=2000$, mean ARI is 0.3684 with SD 0.3078 and observed range 0.0355--0.7910. The best tested size by mean ARI is therefore still much less reliable than full TF-IDF or SVD. Smaller subspaces omit many documents; at $m=100$, the excluded count ranges from 569 to 852. These results support the same qualitative concern about random coordinate loss, while their numerical differences from the main analysis arise under different protocols and populations.
-
 \section{Cross-Experiment Discussion}
 Spotify and Dry Bean use feature-standardized Euclidean geometry but have different purposes. Spotify profiles acoustic segments without external genre validation; Dry Bean compares the partition to seven reference varieties and selects eight cells for stronger external agreement. The choice of cluster count is a modeling decision supported by several criteria, not an automatic consequence of a known class count or one elbow curve.
 
-Across BASEHOCK experiments, very low-dimensional representations can look compact according to internal scores while losing topic alignment. SVD rotates and projects the complete feature set, whereas a random subspace restricts selected original axes. Neither operation optimizes labels during fitting. Their difference is how much evidence is combined or discarded, not simply the number of output coordinates. Dense scores can also require more memory than a much wider sparse input.
+In the BASEHOCK experiment, very low-dimensional representations can look compact according to internal scores while losing topic alignment. SVD rotates and projects the complete feature set, whereas a random subspace restricts selected original axes. Neither operation optimizes labels during fitting. Their difference is how much evidence is combined or discarded, not simply the number of output coordinates. Dense scores can also require more memory than a much wider sparse input.
 
-Absolute WCSS, DB, silhouette and runtime values are not pooled across the three datasets or the two BASEHOCK protocols. Feature scaling, document inclusion, distance metric, NMI normalization and hardware differ. Labels used for retrospective parameter selection do not supply an independent estimate of generalization. The report preserves those distinctions rather than presenting incomparable values as a single ranking.
+Absolute WCSS, DB, silhouette and runtime values are not pooled across the three datasets. Feature scaling, document inclusion, distance metric, NMI normalization and hardware differ. Labels used for retrospective parameter selection do not supply an independent estimate of generalization. The report preserves those distinctions rather than presenting incomparable values as a single ranking.
 
 \clearpage
 \section{Summary of Contributions / Completed Work}
@@ -908,7 +814,6 @@ Absolute WCSS, DB, silhouette and runtime values are not pooled across the three
 \item \textbf{Part 1A --- Spotify:} standardized nine acoustic descriptors; compared random and K-means++ starts; swept cluster counts; selected a seven-cluster segmentation; evaluated internal separation and interpreted centroid profiles using sampled PCA displays.
 \item \textbf{Part 1B --- Dry Bean:} audited and deduplicated the workbook; standardized 16 morphological features; ran 40 single-start initialization trials and an 11-value cluster sweep; compared PCA displays; evaluated distortion, centroid separation, DB, Dunn, purity, information measures and pair-counting indices for the selected eight-cluster model.
 \item \textbf{Part 2 --- BASEHOCK:} audited sparse count data; applied sublinear TF-IDF and L2 normalization; studied a shared SVD basis and 2D/3D views; compared original and five reduced ranks; evaluated 20 matched-dimensional random subspaces with explicit zero-row handling; quantified coverage, distance concentration, storage and runtime trade-offs.
-\item \textbf{Supplementary experiment and reporting:} retained the separately executed deduplicated BASEHOCK protocol, its five reduced-rank fits and 40 random-feature trials; reproduced all saved PNG figures and reconciled lecture notation without changing recorded results.
 \end{itemize}
 
 \clearpage
