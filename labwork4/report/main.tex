@@ -1,0 +1,265 @@
+\documentclass[12pt, a4paper]{article}
+
+% --- BASIC PACKAGES & FONTS ---
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{graphicx}
+\usepackage{amsmath, amssymb}
+\usepackage{booktabs}      % Clean horizontal rules for tables
+\usepackage{float}         % Exact placement for figures/tables [H]
+\usepackage{caption}
+\usepackage{subcaption}    % Side-by-side figures
+\usepackage{pdflscape}
+\usepackage{hyperref}
+
+% --- PAGE MARGINS ---
+\usepackage[top=2.5cm, bottom=2.5cm, left=2.5cm, right=2.5cm, headheight=28pt]{geometry}
+
+% --- HEADER & FOOTER CONFIGURATION ---
+\usepackage{fancyhdr}
+\pagestyle{fancy}
+\fancyhf{}
+% Small USTH logo on top-left
+\fancyhead[L]{\includegraphics[height=0.75cm]{usth_logo.png}}
+% Course & Report title on top-right
+\fancyhead[R]{\small Machine Learning and Data Mining II - Report: Labwork 4}
+% Horizontal line under header
+\renewcommand{\headrulewidth}{0.5pt}
+% Centered page number in footer
+\fancyfoot[C]{\thepage}
+
+% --- CAPTION FORMATTING ---
+\captionsetup{labelfont=bf, font=small}
+
+% --- HYPERLINK STYLING ---
+\hypersetup{
+    colorlinks=true,
+    linkcolor=black,
+    citecolor=blue,
+    urlcolor=blue
+}
+
+\usepackage[none]{hyphenat}
+\sloppy
+
+\begin{document}
+\setlength{\emergencystretch}{1em}
+\hypersetup{pageanchor=false}
+\input{cover.tex}
+\thispagestyle{empty}
+\newpage
+\setcounter{page}{1}
+\hypersetup{pageanchor=true}
+\tableofcontents
+\newpage
+\newcommand{\reportfigure}[3]{%
+\begin{figure}[htbp]\centering
+\includegraphics[width=.95\textwidth,height=.38\textheight,keepaspectratio]{#1}
+\caption{#2}\label{#3}\end{figure}}
+\newcommand{\tabstart}[3]{\begin{table}[htbp]\centering\small
+\setlength{\tabcolsep}{5pt}\renewcommand{\arraystretch}{1.10}
+\caption{#1}\label{#2}\begin{tabular}{#3}\toprule}
+\newcommand{\tabend}{\bottomrule\end{tabular}\end{table}}
+
+\section{Decision Tree (DT)}
+\subsection{Theoretical Background \& Protocol}
+\begin{itemize}
+\item \textbf{Model:} A non-parametric supervised tree routes an observation through feature tests to a leaf class. ID3 selects information gain; C4.5 extends ID3 using gain ratio and pruning; CART builds binary classification/regression trees. Here, scikit-learn's CART-style classifier uses entropy, with Gini as a Diabetes diagnostic reference~\cite{lecture,sklearn}.
+\item \textbf{Evidence:} All experimental values and figures come from the saved notebooks~\cite{diabetes-notebook,steel-notebook}; neither notebook was re-executed. Both datasets follow the assignment's shared DT/RF split requirement~\cite{assignment}.
+\end{itemize}
+\begin{enumerate}
+\item Place training observations at the root.
+\item Search feature/threshold candidates and choose the greatest impurity reduction.
+\item Partition observations into child nodes.
+\item Recurse until purity, no valid split, or another stopping condition; predict using the reached leaf.
+\end{enumerate}
+For a node containing $n$ observations of $C$ classes, let $n_c$ be the class-$c$ count. After a split on feature $r$, child $i$ contains $n_i$ observations and $n_{ci}$ of class $c$. The DM5 definitions are~\cite{lecture}
+\begin{align}
+E_0&=-\sum_{c=1}^{C}\frac{n_c}{n}\log_2\frac{n_c}{n}, &
+E_i&=-\sum_{c=1}^{C}\frac{n_{ci}}{n_i}\log_2\frac{n_{ci}}{n_i},\\
+I_r&=E_0-\sum_{i=1}^{k}\frac{n_i}{n}E_i, & k&=2\quad\text{for binary splits}.
+\end{align}
+Use $0\log_2 0=0$ and maximize $I_r$. Gini impurity is $G=1-\sum_c p_c^2$; its reduction uses the same child weighting. Evaluation reports
+\begin{equation}
+\mathrm{Accuracy}=\frac{1}{N_{\mathrm{test}}}\sum_j\mathbf{1}[\hat y_j=y_j],
+\qquad \mathrm{Error}=1-\mathrm{Accuracy}.
+\end{equation}
+The train--test accuracy difference is reported in percentage points (pp).
+
+\subsection{Dataset 1 --- Diabetes (Hoang)}
+\begin{itemize}
+\item \textbf{Dataset/EDA:} UCI Diabetes 130-US Hospitals, 1999--2008: 101,766 encounters, 71,518 patients, 50 columns (13 numeric and 37 categorical/string). Target classes are \texttt{NO}, $>30$ days, and $<30$ days~\cite{diabetes-data}.
+\item \textbf{Missingness:} Parse \texttt{?} as missing; preserve literal \texttt{None} as ``test not performed.'' Weight, medical specialty, and payer code have 96.86\%, 49.08\%, and 39.56\% missingness. \texttt{examide} and \texttt{citoglipton} are constant.
+\item \textbf{Cleaning:} Keep the first file row per patient; exclude death/hospice discharges and invalid gender, leaving 69,970 patients. File order is not necessarily chronological. Drop identifiers, weight, payer code, and constants; use fixed specialty/diagnosis groups, explicit missing categories, age midpoints, and binary indicators.
+\item \textbf{Representation/split:} Split 80/20 with stratification and seed 42, then fit one-hot encoding and constant-column pruning on training data only: 55,976 train / 13,994 test, with 174 encoded predictors. No scaling is applied. The same representation is reused by RF.
+\end{itemize}
+\begin{figure}[htbp]\centering
+\includegraphics[width=\textwidth,keepaspectratio]{figures/diabetes/eda_raw_overview.png}
+\caption{Diabetes raw class distribution and missingness; these precede patient filtering.}\label{fig:diabetes-eda}
+\end{figure}
+\tabstart{Diabetes class counts after patient filtering and stratified splitting.}{tab:diabetes-split}{lrrr}
+Class & All & Train & Test\\\midrule
+\texttt{NO} & 41,471 & 33,177 & 8,294\\
+$>30$ days & 22,222 & 17,778 & 4,444\\
+$<30$ days & 6,277 & 5,021 & 1,256\\
+\tabend
+\begin{itemize}
+\item \textbf{Primary DT:} \texttt{criterion="entropy"}, unrestricted depth, seed 42; depth 55, 16,419 leaves. Train accuracy 100.00\%; test accuracy 49.32\%, error 50.68\%, macro-F1 0.3687; fit/predict times 0.822/0.0089 s.
+\item \textbf{Error pattern:} The 50.68 pp gap is consistent with overfitting; test accuracy is below the 59.27\% majority baseline. Early-readmission recall is 12.26\% (154/1,256).
+\item \textbf{Root verification:} \texttt{number\_inpatient}$\le0.5$ gives $E_0=1.284847$, $E_1=1.243958$ ($n_1=49,491$), $E_2=1.465062$ ($n_2=6,485$), and $I_r=0.015273$ bits. This is a predictive association, not a causal clinical rule.
+\item \textbf{Depth diagnostic:} Five-fold stratified CV selects depth 6: CV error 0.3989, test accuracy 60.40\%, error 39.60\%, 62 leaves. Encoding/pruning are fitted before CV, so fold-validation preprocessing is not independently refitted; the outer test set remains excluded from fitting. Test curves are descriptive, not the selection criterion.
+\end{itemize}
+\reportfigure{figures/diabetes/dt_depth_overfitting.png}{Diabetes depth sweep: CV selects depth 6; unrestricted depth reduces training error while validation error rises.}{fig:diabetes-depth}
+\begin{figure}[htbp]\centering
+\makebox[\textwidth][c]{\includegraphics[width=1.08\textwidth,keepaspectratio]{figures/diabetes/dt_tree_visualization.png}}
+\caption{Upper levels of the evaluated Diabetes entropy DT; the full depth-55 tree continues beyond the displayed boundary.}\label{fig:diabetes-tree}
+\end{figure}
+
+\subsection{Dataset 2 --- Steel Plates Faults (Nhat)}
+\begin{itemize}
+\item \textbf{Dataset/EDA:} 1,941 observations, 27 numeric predictors and seven imbalanced fault classes~\cite{steel-data}. Predictors include measurements, counts, binary steel indicators, and derived indices; \texttt{Outside\_Global\_Index} takes $\{0,0.5,1\}$. \texttt{Pixels\_Areas} spans 2--152,655. No missing values or duplicate rows are reported.
+\item \textbf{Target/preprocessing:} Consolidate the seven one-hot label columns using \texttt{idxmax(axis=1)} into \texttt{Fault\_Type}; exclude all seven indicators from predictors. Retain raw feature scales.
+\item \textbf{Split/setup:} \texttt{test\_size=0.2}, \texttt{stratify=y}, \texttt{random\_state=42}: 1,552 train / 389 test. The unrestricted entropy DT has depth 19 and 242 leaves.
+\end{itemize}
+\reportfigure{figures/steel/eda_class_distribution.png}{Steel class imbalance: Other\_Faults has 673 samples (34.67\%), while Dirtiness has 55 (2.83\%).}{fig:steel-eda}
+\tabstart{Steel primary Decision Tree results from the saved execution.}{tab:steel-dt}{lr}
+Metric & Value\\\midrule
+Train accuracy / error & 100.00\% / 0.00\%\\
+Test accuracy / error & 74.04\% / 25.96\%\\
+Train--test gap & 25.96 pp\\
+Correct / incorrect test predictions & 288 / 101\\
+Fit time & 0.0548 s\\
+\tabend
+\begin{itemize}
+\item \textbf{Class errors:} \texttt{Z\_Scratch} recall is 97.37\%, compared with 43.75\% for \texttt{Pastry}. \texttt{Bumps}/\texttt{Other\_Faults} mutual confusions total 35 (16 and 19 in the two directions).
+\item \textbf{Interpretation:} The gap supports an overfitting concern. Noise memorization and overlapping classes are plausible explanations, not established causes. Figure~\ref{fig:steel-tree} plots the evaluated model rather than fitting a separate shallow tree.
+\end{itemize}
+\begin{figure}[htbp]\centering
+\includegraphics[width=0.95\textwidth, height=0.65\textheight, keepaspectratio]{figures/steel/dt_confusion_matrix.png}
+\caption{Steel DT test confusion matrix: rows are true classes and columns predicted classes.}\label{fig:steel-dt-cm}
+\end{figure}
+\clearpage
+\begin{landscape}
+\begin{figure}[H]\centering
+\includegraphics[width=.98\linewidth,height=.85\textwidth,keepaspectratio]{figures/steel/dt_tree_visualization.pdf}
+\caption{Evaluated Steel entropy DT, displayed depths 0--3. Ellipses indicate continuing branches; the fitted tree retains depth 19 and 242 leaves.}\label{fig:steel-tree}
+\end{figure}
+\clearpage
+\end{landscape}
+
+\section{Random Forest (RF)}
+\subsection{Theoretical Background \& Protocol}
+Following DM5 and Breiman~\cite{lecture,breiman}, RF combines randomized trees:
+\begin{enumerate}
+\item \textbf{Bootstrap/bagging:} Draw $N$ training observations with replacement for each of $K$ trees. A training observation is OOB for a tree if it was not drawn. Its exclusion probability is $(1-1/N)^N\approx e^{-1}$; expected unique in-bag coverage is approximately 63.21\%.
+\item \textbf{Random feature selection:} Grow an unrestricted tree per bootstrap sample. At each split, inspect a random subset of $m<d$ predictors, with $m=\lfloor\sqrt d\rfloor$. Here $d$ denotes feature count (the $n$ in the informal rule $m\approx\sqrt n$), while $N$ denotes observations. Feature subsampling encourages lower tree correlation; it does not guarantee independence.
+\item \textbf{Aggregate predictions:} For hard class votes $h_b(x)$, use the most frequent class. Scikit-learn averages class probabilities instead; with pure leaves, one-hot probabilities give the same votes, subject to consistent tie-breaking.
+\end{enumerate}
+\begin{align}
+\hat y_{\mathrm{hard}}(x)&=\arg\max_c\sum_{b=1}^{K}\mathbf{1}[h_b(x)=c],\\
+\hat y_{\mathrm{soft}}(x)&=\arg\max_c\frac1K\sum_{b=1}^{K}p_b(c\mid x),\\
+\widehat e_{\mathrm{OOB}}&=\frac{1}{N_{\mathrm{OOB}}}\sum_{j:\,\mathcal B_j\ne\varnothing}
+\mathbf{1}[\hat y_{\mathcal B_j}(x_j)\ne y_j],
+\end{align}
+where $\mathcal B_j$ contains only trees excluding training observation $j$, and $N_{\mathrm{OOB}}$ counts observations with OOB predictions. OOB estimates training-based generalization error without using the test labels.
+
+\subsection{Dataset 1 --- Diabetes (Hoang)}
+\begin{itemize}
+\item \textbf{Setup:} Reuse the 55,976/13,994 split and 174-feature encoding. Primary RF: $K=100$, entropy, \texttt{max\_depth=None}, bootstrap, OOB scoring, \texttt{max\_features="sqrt"} ($m=13$), seed 42. Main measurements use \texttt{n\_jobs=1}; a separate parallel fit uses \texttt{n\_jobs=-1}.
+\item \textbf{Saved results:} Train accuracy 100.00\%; test accuracy 60.54\%, error 39.46\%, OOB error 0.4008, macro-F1 0.3406. Single-core fit takes 20.138 s; parallel fit 5.437 s (reported speedup $3.70\times$); test prediction takes 0.9053 s.
+\item \textbf{Voting evidence:} Explicit hard voting matches \texttt{rf.predict()} on 100.00\% of test observations. Individual-tree accuracy averages $0.4882\pm0.0041$ (sample SD); the best member reaches 0.4984, below the ensemble's 0.6054.
+\item \textbf{Bootstrap diagnostic:} Independently simulated bootstrap samples average 63.22\% unique in-bag coverage and 36.78\% OOB coverage. These are a sampling illustration, not measurements of the fitted forest's exact draws.
+\item \textbf{Convergence:} Cumulative hard-vote error is 0.5129 at $K=1$, 0.4177 at 10, 0.4076 at 20, and 0.3946 at 100. It first falls below the 0.4073 majority baseline among the displayed settings at $K=30$ (0.4004). The finite curve fluctuates; monotonic improvement is not guaranteed.
+\item \textbf{Importance:} Leading entropy-MDI scores are \texttt{num\_lab\_procedures} (0.0794), \texttt{num\_medications} (0.0716), and \texttt{time\_in\_hospital} (0.0531). These are relative training impurity reductions, subject to split-cardinality bias and correlated-feature sharing.
+\end{itemize}
+\begin{figure}[htbp]\centering
+\includegraphics[width=\textwidth,keepaspectratio]{figures/diabetes/rf_convergence_and_importance.png}
+\caption{Diabetes RF: cumulative ensemble error and normalized entropy-based feature importance.}\label{fig:diabetes-rf}
+\end{figure}
+\begin{figure}[htbp]\centering
+\makebox[\textwidth][c]{\includegraphics[width=1.08\textwidth,keepaspectratio]{figures/diabetes/rf_sample_tree.png}}
+\caption{A displayed member of the fitted Diabetes forest. Its upper rules illustrate individual-tree interpretability, not a complete forest explanation.}\label{fig:diabetes-rf-tree}
+\end{figure}
+
+\subsection{Dataset 2 --- Steel Plates Faults (Nhat)}
+\begin{itemize}
+\item \textbf{Setup:} Reuse the same unscaled predictors and split. Set $K=100$, \texttt{criterion="entropy"}, \texttt{max\_features="sqrt"} ($m=5$), \texttt{bootstrap=True}, \texttt{oob\_score=True}, seed 42, and \texttt{n\_jobs=-1}.
+\item \textbf{Saved results:} Train accuracy/error 100.00\%/0.00\%; test accuracy/error 80.72\%/19.28\%; OOB accuracy 78.22\%; fit time 0.2643 s. The test matrix contains 314 correct and 75 incorrect predictions.
+\item \textbf{Normalized entropy-MDI:} \texttt{Length\_of\_Conveyer} 7.14\%, \texttt{LogOfAreas} 6.98\%, and \texttt{Steel\_Plate\_Thickness} 6.39\% lead the ranking. Shares describe training impurity reduction, not direct accuracy contributions or causal effects. High-cardinality predictors may be favored; correlated predictors may split importance. Rankings need not reproduce one tree's upper splits.
+\item \textbf{Voting:} The allowed scikit-learn classifier uses mean probabilities. Equivalence to hard majority voting is conditional on pure leaves; unlike Diabetes, the Steel notebook does not save an explicit hard-vote agreement check.
+\end{itemize}
+\begin{figure}[htbp]\centering
+\includegraphics[width=.95\textwidth,height=.42\textheight,keepaspectratio]{figures/steel/rf_confusion_matrix.png}
+\caption{Steel RF confusion matrix on the unchanged 389-observation test set.}\label{fig:steel-rf-cm}
+\end{figure}
+\reportfigure{figures/steel/rf_feature_importance.png}{Steel normalized entropy-based MDI shares; the chart shows the top 15 of 27 predictors.}{fig:steel-importance}
+
+\section{Comparison \& Discussion (DT vs. RF)}
+\subsection{Dataset 1 --- Diabetes}
+\tabstart{Diabetes saved comparisons. Accuracy, error and gap are proportions; fit times are single-core.}{tab:diabetes-comparison}{lrrrrrr}
+Model & Train acc. & Test acc. & Error & Gap & Macro-F1 & Fit (s)\\\midrule
+Majority \texttt{NO} & 0.5927 & 0.5927 & 0.4073 & 0.0000 & 0.2481 & 0.000\\
+DT entropy & 1.0000 & 0.4932 & 0.5068 & 0.5068 & 0.3687 & 0.822\\
+DT Gini & 1.0000 & 0.4910 & 0.5090 & 0.5090 & 0.3670 & 0.770\\
+DT depth 6 & 0.6065 & 0.6040 & 0.3960 & 0.0024 & 0.3372 & 0.364\\
+RF entropy & 1.0000 & 0.6054 & 0.3946 & 0.3946 & 0.3406 & 20.138\\
+RF Gini & 1.0000 & 0.6080 & 0.3920 & 0.3920 & 0.3430 & 15.422\\
+\tabend
+\begin{itemize}
+\item \textbf{Accuracy versus minority detection:} Primary RF gains 11.22 pp over the unrestricted DT and reduces the gap from 50.68 to 39.46 pp. However, macro-F1 falls from 0.3687 to 0.3406. \texttt{NO} recall increases from 0.6165 to 0.9208, while $<30$ recall drops from 0.1226 to 0.0048 (154 to 6 detections among 1,256). Accuracy alone is inadequate for this clinical target.
+\item \textbf{Simpler alternative:} Depth-6 DT accuracy (0.6040) is close to RF (0.6054), with a much smaller saved gap and 62 rather than 2,051,087 leaves. The small accuracy difference does not establish statistical superiority.
+\item \textbf{Computational trade-off:} The saved primary RF fit takes about $24.5\times$ the single-core DT time; parallel RF reduces its own fit time by $3.70\times$. RF prediction takes 0.9053 versus 0.0089 s. Leaf counts indicate a larger representation, not a measured memory-usage ratio.
+\end{itemize}
+\reportfigure{figures/diabetes/dt_vs_rf_comparison.png}{Diabetes train/test accuracy and recorded single-core training times, including diagnostic models.}{fig:diabetes-comparison}
+\reportfigure{figures/diabetes/dt_vs_rf_confusion_matrices.png}{Diabetes primary-model confusion matrices: RF favors the majority class and detects fewer early readmissions.}{fig:diabetes-cm}
+
+\subsection{Dataset 2 --- Steel Plates Faults}
+\tabstart{Steel DT/RF comparison on the identical split.}{tab:steel-comparison}{lrr}
+Metric & DT entropy & RF entropy ($K=100$)\\\midrule
+Train accuracy (\%) & 100.00 & 100.00\\
+Test accuracy (\%) & 74.04 & 80.72\\
+Test error (\%) & 25.96 & 19.28\\
+Train--test gap (pp) & 25.96 & 19.28\\
+Macro-F1 & 0.7390 & 0.8029\\
+Weighted F1 & 0.7400 & 0.8066\\
+Correct / incorrect predictions & 288 / 101 & 314 / 75\\
+Fit time (s) & 0.0548 & 0.2643\\
+\tabend
+\begin{itemize}
+\item \textbf{Generalization:} RF adds 6.68 pp accuracy and 26 correct predictions; its smaller gap is consistent with variance reduction, although one split does not quantify bias or variance.
+\item \textbf{Residual errors:} Mutual \texttt{Bumps}/\texttt{Other\_Faults} confusions fall from 35 to 30. Every class improves in F1, but \texttt{Dirtiness} recall falls from 81.82\% to 63.64\% and \texttt{Z\_Scratch} from 97.37\% to 89.47\%.
+\item \textbf{Cost:} RF takes $4.82\times$ as long to fit in this saved run. RF uses parallel workers and OOB estimation; timings are one-run wall-clock observations, not controlled cross-dataset benchmarks.
+\end{itemize}
+\tabstart{Steel per-class F1. Gains use unrounded predictions before final rounding.}{tab:steel-f1}{lrrr}
+Class & DT & RF & Gain\\\midrule
+Stains & 0.8276 & 0.9231 & +0.0955\\
+Pastry & 0.4667 & 0.5614 & +0.0947\\
+Other\_Faults & 0.7033 & 0.7838 & +0.0805\\
+K\_Scatch & 0.8630 & 0.9404 & +0.0774\\
+Bumps & 0.6951 & 0.7436 & +0.0485\\
+Dirtiness & 0.6923 & 0.7368 & +0.0445\\
+Z\_Scratch & 0.9250 & 0.9315 & +0.0065\\
+\tabend
+\reportfigure{figures/steel/dt_vs_rf_f1_comparison.png}{Steel per-class F1 comparison: Stains and Pastry have the largest gains.}{fig:steel-f1}
+
+\subsection{Cross-Dataset Conclusion \& Trade-offs}
+\begin{itemize}
+\item \textbf{Generalization:} RF improves held-out accuracy in both tasks: 49.32\% to 60.54\% for Diabetes, and 74.04\% to 80.72\% for Steel. Diabetes macro-F1 decreases; Steel macro-F1 increases. The preferred model therefore depends on the evaluation objective.
+\item \textbf{Overfitting:} Both unrestricted models interpolate their training sets. RF narrows the gaps but retains 39.46 pp on Diabetes and 19.28 pp on Steel; neither result proves immunity to overfitting or deployment generalization.
+\item \textbf{Interpretability:} Shallow rules can be inspected directly; deep single trees and forests require selective views. Global MDI rankings summarize split use but do not explain causality or an individual decision.
+\item \textbf{Cost/limits:} Ensembles require more training and inference work, partly offset by parallel fitting. Dataset sizes, feature counts, hardware and timing protocols differ. Diabetes depth CV uses pre-encoded training data, and repeated test curves are exploratory; independent validation is needed for stronger claims.
+\end{itemize}
+
+\addcontentsline{toc}{section}{References}
+\begin{thebibliography}{9}
+\bibitem{lecture} N.-Q. Doan. \emph{DM5: Ensemble Models / Classification II}. USTH, Machine Learning and Data Mining II, course slides, especially slides 12--16 and 23--24.
+\bibitem{assignment} N.-Q. Doan. \emph{Data Mining: Classification II}, Labwork 4 assignment, pp. 1--2.
+\bibitem{breiman} L. Breiman. Random Forests. \emph{Machine Learning}, 45:5--32, 2001. \url{https://doi.org/10.1023/A:1010933404324}.
+\bibitem{diabetes-data} J. Clore, K. Cios, J. DeShazo, and B. Strack. \emph{Diabetes 130-US Hospitals for Years 1999--2008}. UCI Machine Learning Repository, 2014. \url{https://doi.org/10.24432/C5230J}.
+\bibitem{steel-data} UCI Machine Learning Repository. \emph{Steel Plates Faults}, dataset 198, 2010. \url{https://archive.ics.uci.edu/dataset/198/steel+plates+faults}.
+\bibitem{sklearn} Scikit-learn documentation. \emph{Decision Trees and Random Forests}. \url{https://scikit-learn.org/stable/modules/tree.html}; \url{https://scikit-learn.org/stable/modules/ensemble.html#forest}.
+\bibitem{diabetes-notebook} N. M. Hoang. \emph{Labwork 4 Diabetes experiments}. Saved code, outputs and figures in \texttt{labwork4\_diabetes.ipynb}.
+\bibitem{steel-notebook} N. M. Nhat. \emph{Labwork 4 Steel Plates Faults experiments}. Saved code, outputs and figures in \texttt{classification\_steel.ipynb}.
+\end{thebibliography}
+\end{document}
